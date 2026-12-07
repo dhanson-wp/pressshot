@@ -1947,10 +1947,11 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         providerPopup = NSPopUpButton()
         providerPopup.addItems(withTitles: [L("imgbb (images only)"), L("Google Drive (images + videos)"), L("S3-Compatible (images + videos)")])
-        let currentProvider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
-        switch currentProvider {
+        // With no primary, select nothing: showing imgbb would claim a choice that isn't set.
+        switch UserDefaults.standard.string(forKey: "uploadProvider") {
         case "gdrive": providerPopup.selectItem(at: 1)
         case "s3": providerPopup.selectItem(at: 2)
+        case nil: providerPopup.selectItem(at: -1)
         default: providerPopup.selectItem(at: 0)
         }
         providerPopup.target = self
@@ -2331,8 +2332,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         case 2: provider = "s3"
         default: provider = "imgbb"
         }
-        UserDefaults.standard.set(provider, forKey: "uploadProvider")
-        NotificationCenter.default.post(name: WordPressDestinationsStore.changed, object: nil)
+        PressShotDestinations.setPrimary(provider)
     }
 
     @objc private func gdriveSignInTapped(_ sender: NSButton) {

@@ -91,7 +91,8 @@ final class WordPressDestinationsStore {
     }
     func makePrimary(_ destination: WordPressDestination) {
         guard destinations.contains(destination) else { return }
-        defaults.set(destination.providerID, forKey: "uploadProvider"); announce()
+        defaults.set(destination.providerID, forKey: "uploadProvider")
+        defaults.removeObject(forKey: pressShotPrimaryOptOutKey); announce()
     }
     func remove(_ destination: WordPressDestination) throws {
         try credentials.remove(destination.id)

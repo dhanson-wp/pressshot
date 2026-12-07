@@ -152,6 +152,22 @@ final class WPComConnectionTests: XCTestCase {
         XCTAssertEqual(WPComDestinationsStore(defaults: defaults, credentials: creds).destinations.count, 1)
         XCTAssertTrue(SettingsPortability.excludedKeys.contains(WPComDestinationsStore.key))
     }
+    func testRemoveForgetsTokenAndLeavesNoPrimary() throws {
+        let suite = TestDefaultsSuite.uniqueName("wpcom"), creds = WPComTestCredentials()
+        let defaults = UserDefaults(suiteName: suite)!; defer { TestDefaultsSuite.remove(defaults, named: suite) }
+        defaults.set(true, forKey: pressShotPrimaryOptOutKey)
+        let store = WPComDestinationsStore(defaults: defaults, credentials: creds)
+        let site = WPComSite(id: 7, name: "Images", url: URL(string: "https://images.example")!, canUpload: true, hasVideoPress: false)
+        let identity = WPComIdentity(ID: 1, username: "synthetic", display_name: "Synthetic")
+        try store.save(site: site, identity: identity, grant: .init(token: "synthetic-secret", expires: nil), makePrimary: true)
+        let saved = try XCTUnwrap(store.destinations.first)
+        XCTAssertEqual(defaults.string(forKey: "uploadProvider"), saved.providerID)
+        XCTAssertFalse(defaults.bool(forKey: pressShotPrimaryOptOutKey))
+        try store.remove(saved)
+        XCTAssertTrue(store.destinations.isEmpty); XCTAssertTrue(creds.items.isEmpty)
+        XCTAssertNil(defaults.string(forKey: "uploadProvider"))
+        XCTAssertTrue(WPComDestinationsStore(defaults: defaults, credentials: creds).destinations.isEmpty)
+    }
     func testScreenshotOnlyRecordingDoesNotReadCredentialsOrMakeRequests() async throws {
         let suite = TestDefaultsSuite.uniqueName("wpcom"), creds = WPComTestCredentials()
         let defaults = UserDefaults(suiteName: suite)!; defer { TestDefaultsSuite.remove(defaults, named: suite) }

@@ -62,7 +62,7 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
     /// here: writing `view.currentTool = .arrow` triggers the didSet that
     /// persists "arrow" globally, wiping the user's last-tool memory across
     /// the whole app.
-    static func open(image: NSImage, tool: AnnotationTool? = nil, color: NSColor? = nil, strokeWidth: CGFloat? = nil, annotations: [Annotation] = [], historyEntryID: String? = nil, fromCapture: Bool = false, disableBeautify: Bool = false, editState: CaptureEditState? = nil, deliveryCenter: PressShotDeliveryCenter? = nil, destinations: [PressShotDestination]? = nil, primaryID: String? = nil, deliveryID: String? = nil) {
+    static func open(image: NSImage, tool: AnnotationTool? = nil, color: NSColor? = nil, strokeWidth: CGFloat? = nil, annotations: [Annotation] = [], historyEntryID: String? = nil, fromCapture: Bool = false, disableBeautify: Bool = false, editState: CaptureEditState? = nil, deliveryCenter: PressShotDeliveryCenter? = nil, destinations: [PressShotDestination]? = nil, primaryID: String? = nil, deliveryID: String? = nil, askForDestination: Bool = false) {
         let controller = DetachedEditorWindowController()
         if let deliveryCenter { controller.deliveryCenter = deliveryCenter }
         controller.destinationOverride = destinations
@@ -75,6 +75,13 @@ class DetachedEditorWindowController: NSObject, NSWindowDelegate {
         controller.screenshotNeverOutput = fromCapture && historyEntryID == nil
         controller.show(image: image, tool: tool, color: color, strokeWidth: strokeWidth, annotations: annotations)
         activeControllers.append(controller)
+        // No primary: a quick capture opens here so its destination is chosen before upload.
+        if askForDestination {
+            DispatchQueue.main.async { [weak controller] in
+                guard let topBar = controller?.topBar, topBar.needsDestinationChoice else { return }
+                topBar.askForDestinations()
+            }
+        }
         if activeControllers.count == 1 {
             NSApp.setActivationPolicy(.regular)
         }

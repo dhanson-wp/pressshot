@@ -1,6 +1,10 @@
 import Cocoa
 import AuthenticationServices
 
+private final class FlippedDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class WordPressSettingsPane: NSView {
     var showOtherProviders: (() -> Void)?
     private let stack = NSStackView()
@@ -13,7 +17,8 @@ final class WordPressSettingsPane: NSView {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true; scroll.drawsBackground = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        let document = NSView()
+        // Flipped and at least as tall as the window, so short content starts at the top.
+        let document = FlippedDocumentView()
         document.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = document
         addSubview(scroll)
@@ -24,11 +29,15 @@ final class WordPressSettingsPane: NSView {
             scroll.topAnchor.constraint(equalTo: topAnchor), scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor), scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            document.heightAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.heightAnchor),
             stack.topAnchor.constraint(equalTo: document.topAnchor, constant: 22),
             stack.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 22),
             stack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -22),
-            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -22)
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: document.bottomAnchor, constant: -22)
         ])
+        // Without this the document height is ambiguous: hug the window unless content needs more.
+        let hug = document.heightAnchor.constraint(equalTo: scroll.contentView.heightAnchor)
+        hug.priority = .defaultLow; hug.isActive = true
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: WordPressDestinationsStore.changed, object: nil)
         #if !OFFLINE
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: CloudupUploader.changed, object: nil)
@@ -37,11 +46,36 @@ final class WordPressSettingsPane: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { NotificationCenter.default.removeObserver(self) }
-    private func label(_ text: String, size: CGFloat = 12, bold: Bool = false) -> NSTextField {
+    private func label(_ text: String, size: CGFloat = 12, bold: Bool = false, secondary: Bool = false, width: CGFloat = 540) -> NSTextField {
         let view = NSTextField(wrappingLabelWithString: text)
         view.font = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
-        view.preferredMaxLayoutWidth = 540
+        if secondary { view.textColor = .secondaryLabelColor }
+        view.preferredMaxLayoutWidth = width
         return view
+    }
+    private func separator() {
+        let line = NSBox(); line.boxType = .separator
+        stack.addArrangedSubview(line)
+        line.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+    /// One destination: name and details on the left, then Primary, then the row's own actions.
+    /// Primary is a checkbox, so turning it off leaves no primary and each capture asks.
+    private func destinationRow(title: String, detail: String?, id: String, actions: [NSButton]) {
+        var lines = [label(title, size: 13, bold: true, width: 300)]
+        if let detail { lines.append(label(detail, size: 11, secondary: true, width: 300)) }
+        let text = NSStackView(views: lines)
+        text.orientation = .vertical; text.alignment = .leading; text.spacing = 3
+        text.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let primary = NSButton(checkboxWithTitle: "Primary", target: self, action: #selector(primaryToggled(_:)))
+        primary.identifier = NSUserInterfaceItemIdentifier(id)
+        primary.state = UserDefaults.standard.string(forKey: "uploadProvider") == id ? .on : .off
+        primary.setAccessibilityLabel("Primary destination: " + title)
+        primary.toolTip = "Your primary destination copies its link after each upload."
+        let row = NSStackView(views: [text, primary] + actions)
+        row.spacing = 10; row.alignment = .centerY; row.distribution = .fill
+        separator()
+        stack.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     }
     private func button(_ title: String, action: Selector, id: String? = nil) -> NSButton {
         let b = NSButton(title: title, target: self, action: action); b.bezelStyle = .rounded
@@ -50,7 +84,7 @@ final class WordPressSettingsPane: NSView {
     @objc private func refresh() {
         for view in stack.arrangedSubviews { stack.removeArrangedSubview(view); view.removeFromSuperview() }
         stack.addArrangedSubview(label("Upload destinations", size: 20, bold: true))
-        stack.addArrangedSubview(label("Choose where captures go. Only the successful primary upload copies a link."))
+        stack.addArrangedSubview(label("Choose where captures go. Your primary destination copies its link after each upload. Turn Primary off to choose a destination for each capture."))
         var hasWordPressDestination = !WordPressDestinationsStore.shared.destinations.isEmpty
         #if !OFFLINE
         hasWordPressDestination = hasWordPressDestination || !WPComDestinationsStore.shared.destinations.isEmpty
@@ -59,41 +93,29 @@ final class WordPressSettingsPane: NSView {
             stack.addArrangedSubview(label("Connect a WordPress site to get started. You'll approve PressShot on the site, and nothing needs to be copied or pasted."))
         }
         for destination in WordPressDestinationsStore.shared.destinations {
-            let text = NSStackView(views: [label(destination.title, size: 13, bold: true), label(destination.siteURL.absoluteString + "\nDirect file links · " + destination.username, size: 11)])
-            text.orientation = .vertical; text.alignment = .leading; text.spacing = 4
-            let primary = UserDefaults.standard.string(forKey: "uploadProvider") == destination.providerID
-            let choose = button(primary ? "Primary" : "Make primary", action: #selector(makePrimary(_:)), id: destination.providerID)
-            choose.isEnabled = !primary
-            let reconnect = button("Reconnect", action: #selector(reconnect(_:)), id: destination.providerID)
-            let row = NSStackView(views: [text, choose, reconnect]); row.spacing = 10; row.alignment = .centerY
-            stack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            destinationRow(title: destination.title, detail: destination.siteURL.absoluteString + "\nDirect file links · " + destination.username, id: destination.providerID,
+                actions: [button("Reconnect", action: #selector(reconnect(_:)), id: destination.providerID), button("Remove…", action: #selector(removeDestination(_:)), id: destination.providerID)])
         }
         #if !OFFLINE
         for destination in WPComDestinationsStore.shared.destinations {
-            let text = NSStackView(views: [label(destination.title, size: 13, bold: true), label("WordPress.com · " + destination.capabilityText + "\n" + destination.username, size: 11)])
-            text.orientation = .vertical; text.alignment = .leading; text.spacing = 4
+            destinationRow(title: destination.title, detail: "WordPress.com · " + destination.capabilityText + "\n" + destination.username, id: destination.providerID,
+                actions: [button("Reconnect", action: #selector(reconnect(_:)), id: destination.providerID), button("Remove…", action: #selector(removeDestination(_:)), id: destination.providerID)])
             let primary = UserDefaults.standard.string(forKey: "uploadProvider") == destination.providerID
-            let choose = button(primary ? "Primary" : "Make primary", action: #selector(makePrimary(_:)), id: destination.providerID)
-            choose.isEnabled = !primary
-            let row = NSStackView(views: [text, choose, button("Reconnect", action: #selector(reconnect(_:)), id: destination.providerID)])
-            row.spacing = 10; stack.addArrangedSubview(row)
-            if primary && !destination.hasVideoPress { stack.addArrangedSubview(label("Recordings are saved locally while your primary destination is screenshot-only.", size: 11)) }
+            if primary && !destination.hasVideoPress { stack.addArrangedSubview(label("Recordings are saved locally while your primary destination is screenshot-only.", size: 11, secondary: true)) }
         }
         #endif
+        if hasWordPressDestination { separator() }
         let add = button("Connect a site", action: #selector(addSite))
         add.keyEquivalent = ""; stack.addArrangedSubview(add)
-        stack.addArrangedSubview(label("Direct links follow your WordPress site's media-access rules. A PressShot library and revocable share pages aren't connected in this first version.", size: 11))
+        stack.addArrangedSubview(label("Direct links follow your WordPress site's media-access rules. A PressShot library and revocable share pages aren't connected in this first version.", size: 11, secondary: true))
         #if !OFFLINE
         addCloudupRows()
         #endif
+        for destination in PressShotDestinations.available where !destination.id.hasPrefix("wordpress:") && !destination.id.hasPrefix("wpcom:") && destination.id != "cloudup" {
+            destinationRow(title: destination.title, detail: nil, id: destination.id, actions: [])
+        }
         let providers = button("Google Drive, imgbb, and S3 settings…", action: #selector(otherProviders))
         stack.addArrangedSubview(providers)
-        for destination in PressShotDestinations.available where !destination.id.hasPrefix("wordpress:") && !destination.id.hasPrefix("wpcom:") && destination.id != "cloudup" {
-            let primary = UserDefaults.standard.string(forKey: "uploadProvider") == destination.id
-            let row = NSStackView(views: [label(destination.title), button(primary ? "Primary" : "Make primary", action: #selector(makePrimary(_:)), id: destination.id)])
-            row.spacing = 12; stack.addArrangedSubview(row)
-        }
     }
     #if !OFFLINE
     private var cloudupBusy = false
@@ -103,14 +125,8 @@ final class WordPressSettingsPane: NSView {
         let cloudup = CloudupUploader.shared
         guard cloudup.isConfigured else { return }
         if cloudup.isSignedIn {
-            let text = NSStackView(views: [label("Cloudup", size: 13, bold: true), label("Unlisted share links · " + (cloudup.username ?? "signed in"), size: 11)])
-            text.orientation = .vertical; text.alignment = .leading; text.spacing = 4
-            let primary = UserDefaults.standard.string(forKey: "uploadProvider") == CloudupUploader.providerID
-            let choose = button(primary ? "Primary" : "Make primary", action: #selector(makePrimary(_:)), id: CloudupUploader.providerID)
-            choose.isEnabled = !primary
-            let row = NSStackView(views: [text, choose, button("Disconnect", action: #selector(disconnectCloudup))])
-            row.spacing = 10; row.alignment = .centerY
-            stack.addArrangedSubview(row)
+            destinationRow(title: "Cloudup", detail: "Unlisted share links · " + (cloudup.username ?? "signed in"), id: CloudupUploader.providerID,
+                actions: [button("Disconnect", action: #selector(disconnectCloudup))])
         } else {
             let connect = button(cloudupBusy ? "Waiting for your browser…" : "Connect Cloudup", action: #selector(connectCloudup))
             connect.isEnabled = !cloudupBusy
@@ -128,7 +144,7 @@ final class WordPressSettingsPane: NSView {
             switch result {
             case .success:
                 cloudupMessage = nil
-                if PressShotDestinations.primary == nil { UserDefaults.standard.set(CloudupUploader.providerID, forKey: "uploadProvider") }
+                if PressShotDestinations.shouldAutoAssignPrimary { UserDefaults.standard.set(CloudupUploader.providerID, forKey: "uploadProvider") }
             case .failure(let error): cloudupMessage = error.localizedDescription
             }
             refresh()
@@ -139,13 +155,43 @@ final class WordPressSettingsPane: NSView {
         CloudupUploader.shared.signOut()
     }
     #endif
-    @objc private func makePrimary(_ sender: NSButton) {
+    @objc private func primaryToggled(_ sender: NSButton) {
         guard let id = sender.identifier?.rawValue else { return }
+        guard sender.state == .on else { PressShotDestinations.setPrimary(nil); return }
         #if !OFFLINE
         if let d = WPComDestinationsStore.shared.destination(provider: id) { WPComDestinationsStore.shared.makePrimary(d); return }
         #endif
         if let d = WordPressDestinationsStore.shared.destination(provider: id) { WordPressDestinationsStore.shared.makePrimary(d) }
-        else { UserDefaults.standard.set(id, forKey: "uploadProvider"); NotificationCenter.default.post(name: WordPressDestinationsStore.changed, object: nil) }
+        else { PressShotDestinations.setPrimary(id) }
+    }
+    /// Confirms, then forgets the site and its Keychain sign-in. Uploaded media stays on the site.
+    @objc private func removeDestination(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue, let window else { return }
+        var name: String?
+        var remove: (() throws -> Void)?
+        if let d = WordPressDestinationsStore.shared.destination(provider: id) {
+            name = d.title; remove = { try WordPressDestinationsStore.shared.remove(d) }
+        }
+        #if !OFFLINE
+        if let d = WPComDestinationsStore.shared.destination(provider: id) {
+            name = d.title; remove = { try WPComDestinationsStore.shared.remove(d) }
+        }
+        #endif
+        guard let name, let remove else { return }
+        let alert = NSAlert()
+        alert.messageText = "Remove \(name)?"
+        alert.informativeText = "PressShot forgets this site and its saved sign-in on this Mac. Anything you already uploaded stays on the site, and you can connect it again any time."
+        alert.addButton(withTitle: "Remove").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            do { try remove() } catch {
+                let failed = NSAlert()
+                failed.messageText = "Couldn’t remove \(name)"
+                failed.informativeText = "PressShot couldn’t delete the site's saved sign-in from your Keychain. Try again."
+                failed.beginSheetModal(for: window)
+            }
+        }
     }
     // WordPress.com account sign-in is parked: its loopback callback isn't reliable yet.
     // Every new destination uses the site's own Approve page instead.
@@ -244,7 +290,7 @@ final class WordPressConnectionSheet: NSObject, ASWebAuthenticationPresentationC
             do {
                 let store = WordPressDestinationsStore.shared
                 let destination = try store.save(discovery: verified.0, credential: verified.1, userID: verified.2)
-                if PressShotDestinations.primary == nil { store.makePrimary(destination) }
+                if PressShotDestinations.shouldAutoAssignPrimary { store.makePrimary(destination) }
                 close()
             } catch { failed(error) }
             return
@@ -286,7 +332,7 @@ final class WordPressConnectionSheet: NSObject, ASWebAuthenticationPresentationC
             guard !closed else { return }
             verified = (discovery, credential, userID)
             heading.stringValue = "WordPress connection verified"
-            note.stringValue = "\(discovery.title)\n\(discovery.siteURL.absoluteString)\n\nUploads allowed. This site uses direct file links, which follow the site's media-access rules. A PressShot library and revocable share pages aren't connected yet.\n\n" + (PressShotDestinations.primary == nil ? "Save makes this site your primary destination, so captures upload here." : "Save keeps your current primary choice. Choose Make primary in Upload destinations when you’re ready.")
+            note.stringValue = "\(discovery.title)\n\(discovery.siteURL.absoluteString)\n\nUploads allowed. This site uses direct file links, which follow the site's media-access rules. A PressShot library and revocable share pages aren't connected yet.\n\n" + (PressShotDestinations.shouldAutoAssignPrimary ? "Save makes this site your primary destination, so captures upload here." : "Save keeps your current primary choice. Check Primary in Upload destinations when you’re ready.")
             siteField.isHidden = true; userField.isHidden = true; passwordField.stringValue = ""; passwordField.isHidden = true; fallback.isHidden = true
             primary.title = "Save destination"; primary.isEnabled = true
         } catch { failed(error) }

@@ -57,12 +57,20 @@ final class WPComDestinationsStore {
         guard grant.expires.map({ $0 > Date() }) ?? true else { throw WPComError.expired }
         try credentials.write(.init(username: identity.username, password: grant.token), id: value.providerID)
         destinations.removeAll { $0.id == value.id }; destinations.append(value)
-        if makePrimary { defaults.set(value.providerID, forKey: "uploadProvider") }
+        if makePrimary { defaults.set(value.providerID, forKey: "uploadProvider"); defaults.removeObject(forKey: pressShotPrimaryOptOutKey) }
         persist()
     }
     func makePrimary(_ destination: WPComDestination) {
         guard destinations.contains(destination) else { return }
-        defaults.set(destination.providerID, forKey: "uploadProvider"); announce()
+        defaults.set(destination.providerID, forKey: "uploadProvider")
+        defaults.removeObject(forKey: pressShotPrimaryOptOutKey); announce()
+    }
+    /// Forgets the site and its Keychain token. Removing the primary leaves no primary.
+    func remove(_ destination: WPComDestination) throws {
+        try credentials.remove(destination.providerID)
+        destinations.removeAll { $0.id == destination.id }
+        if defaults.string(forKey: "uploadProvider") == destination.providerID { defaults.removeObject(forKey: "uploadProvider") }
+        persist()
     }
     private func persist() { defaults.set(try? JSONEncoder().encode(destinations), forKey: Self.key); announce() }
     private func announce() { NotificationCenter.default.post(name: WordPressDestinationsStore.changed, object: nil) }
