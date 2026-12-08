@@ -165,7 +165,16 @@ final class WordPressSettingsPane: NSView {
             case .success:
                 cloudupMessage = nil
                 if PressShotDestinations.shouldAutoAssignPrimary { UserDefaults.standard.set(CloudupUploader.providerID, forKey: "uploadProvider") }
-            case .failure(let error): cloudupMessage = error.localizedDescription
+            case .failure(let error):
+                cloudupMessage = error.localizedDescription
+                // A cancelled sign-in only needs the note. Anything else gets an alert, because the
+                // check can fail before the browser opens and the note alone is easy to miss.
+                if !CloudupUploader.isCancellation(error), let window {
+                    let alert = NSAlert()
+                    alert.messageText = "Couldn’t connect Cloudup"
+                    alert.informativeText = error.localizedDescription
+                    alert.beginSheetModal(for: window)
+                }
             }
             refresh()
         }

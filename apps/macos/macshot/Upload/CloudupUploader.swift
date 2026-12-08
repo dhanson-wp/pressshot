@@ -178,9 +178,12 @@ final class CloudupUploader {
         var request = URLRequest(url: configuration.api.appendingPathComponent("users"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 20
-        let (data, response) = try await session.data(for: request)
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: request) } catch is URLError {
+            throw Self.error("PressShot couldn't reach Cloudup. Check your internet connection and try again.")
+        }
         guard Self.isRebuiltCloudup(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data) else {
-            throw Self.error("Cloudup's new sign-in isn't available at \(configuration.api.host ?? "this address") yet.")
+            throw Self.error("Cloudup's new sign-in isn't live yet, so PressShot can't connect. Try again later.")
         }
     }
 
@@ -244,7 +247,7 @@ final class CloudupUploader {
     // A response from before sign-out can neither restore credentials nor finish an upload
     // into another account.
     private func checkAccount(_ generation: UUID) throws {
-        guard generation == authGeneration else { throw Self.error("Account changed during upload") }
+        guard generation == authGeneration else { throw cloudupCancellation("Account changed during upload") }
     }
 
     private func uploadFile(_ configuration: Configuration, body: PreparedUploadBody, filename: String, mimeType: String,
@@ -464,7 +467,7 @@ final class CloudupLoopback {
         }
     }
 
-    func cancel() { finish(.failure(Self.error("Sign-in was cancelled."))) }
+    func cancel() { finish(.failure(cloudupCancellation("Sign-in was cancelled."))) }
 
     private func finish(_ result: Result<String, Error>) {
         guard let continuation else { return }
@@ -514,8 +517,8 @@ final class CloudupLoopback {
             finish(.success(code))
         } else {
             respond(connection, status: 200, title: "Sign-in cancelled", text: "You can close this window and try again from PressShot.")
-            finish(.failure(Self.error(values["error"] == "access_denied" ? "Sign-in was cancelled in the browser."
-                                       : "Cloudup sign-in failed: \(values["error_description"] ?? values["error"] ?? "no code returned")")))
+            finish(.failure(values["error"] == "access_denied" ? cloudupCancellation("Sign-in was cancelled in the browser.")
+                            : Self.error("Cloudup sign-in failed: \(values["error_description"] ?? values["error"] ?? "no code returned")")))
         }
     }
 
@@ -534,6 +537,19 @@ final class CloudupLoopback {
 
     private static func error(_ message: String) -> NSError {
         NSError(domain: "CloudupUploader", code: 2, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+/// Sign-in that stopped because someone cancelled it or started over. Settings shows these
+/// quietly; every other sign-in failure gets an alert.
+private let cloudupCancellationCode = 3
+private func cloudupCancellation(_ message: String) -> NSError {
+    NSError(domain: "CloudupUploader", code: cloudupCancellationCode, userInfo: [NSLocalizedDescriptionKey: message])
+}
+extension CloudupUploader {
+    static func isCancellation(_ error: Error) -> Bool {
+        let error = error as NSError
+        return error.domain == "CloudupUploader" && error.code == cloudupCancellationCode
     }
 }
 #endif
