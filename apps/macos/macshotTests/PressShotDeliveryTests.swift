@@ -27,6 +27,49 @@ final class PressShotDeliveryTests: XCTestCase {
         XCTAssertEqual(selection.selectedIDs, ["primary", "secondary"])
         XCTAssertEqual(PressShotDestinationSelection(primaryID: "primary").selectedIDs, ["primary"])
     }
+    func testWithoutPrimaryTheFirstPickIsTheLinkSource() {
+        var selection = PressShotDestinationSelection(primaryID: nil)
+        XCTAssertNil(selection.linkID)
+        selection.setSelected(true, id: "zeta"); selection.setSelected(true, id: "alpha")
+        selection.setSelected(true, id: "zeta")
+        XCTAssertEqual(selection.pickedIDs, ["zeta", "alpha"])
+        XCTAssertEqual(selection.linkID, "zeta")
+        selection.setSelected(false, id: "zeta")
+        XCTAssertEqual(selection.linkID, "alpha")
+        XCTAssertEqual(PressShotDestinationSelection(primaryID: "primary", additionalIDs: ["alpha"]).linkID, "primary")
+    }
+    func testWithoutPrimaryTheFirstPickCopiesItsLink() async throws {
+        var pending: [String: PressShotDeliveryCenter.Completion] = [:], copied: [String] = []
+        let center = PressShotDeliveryCenter(directory: directory, transport: { provider, _, done in pending[provider] = done }, copyLink: { copied.append($0) })
+        var selection = PressShotDestinationSelection(primaryID: nil)
+        selection.setSelected(true, id: "zeta"); selection.setSelected(true, id: "alpha")
+        let id = try XCTUnwrap(center.submit(image: image(), selection: selection))
+        await MediaExportCoordinator.shared.waitUntilIdle()
+        XCTAssertEqual(center.record(id)?.primaryID, "zeta")
+        pending["alpha"]?(.success("https://alpha.example/capture"))
+        XCTAssertTrue(copied.isEmpty)
+        pending["zeta"]?(.success("https://zeta.example/capture"))
+        XCTAssertEqual(copied, ["https://zeta.example/capture"])
+    }
+    func testNothingPickedWithoutPrimaryKeepsTheCaptureLocal() async throws {
+        var requested: [String] = []
+        let center = PressShotDeliveryCenter(directory: directory, transport: { provider, _, _ in requested.append(provider) }, copyLink: { _ in })
+        let id = try XCTUnwrap(center.submit(image: image(), selection: .init(primaryID: nil)))
+        await MediaExportCoordinator.shared.waitUntilIdle()
+        XCTAssertTrue(requested.isEmpty)
+        XCTAssertEqual(center.record(id)?.message, "Saved on this Mac · no destination chosen")
+    }
+    func testTurningPrimaryOffIsRememberedUntilAPrimaryIsChosen() {
+        let suite = TestDefaultsSuite.uniqueName("primary")
+        let defaults = UserDefaults(suiteName: suite)!; defer { TestDefaultsSuite.remove(defaults, named: suite) }
+        defaults.set("s3", forKey: "uploadProvider")
+        PressShotDestinations.setPrimary(nil, defaults: defaults)
+        XCTAssertNil(defaults.string(forKey: "uploadProvider"))
+        XCTAssertTrue(defaults.bool(forKey: pressShotPrimaryOptOutKey))
+        PressShotDestinations.setPrimary("s3", defaults: defaults)
+        XCTAssertEqual(defaults.string(forKey: "uploadProvider"), "s3")
+        XCTAssertFalse(defaults.bool(forKey: pressShotPrimaryOptOutKey))
+    }
     func testSecondarySuccessNeverSubstitutesForPrimaryAndRetrySkipsCompleted() async throws {
         var pending: [String: PressShotDeliveryCenter.Completion] = [:]
         var requested: [String] = [], copied: [String] = []

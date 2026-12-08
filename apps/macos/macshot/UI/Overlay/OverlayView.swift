@@ -8378,9 +8378,9 @@ class OverlayView: NSView {
             overlayDelegate?.overlayViewDidRequestSave()
         case .upload:
             #if !OFFLINE
-            let confirmEnabled = UserDefaults.standard.bool(forKey: "uploadConfirmEnabled")
-            if confirmEnabled {
-                let provider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
+            // With no primary there's nothing to confirm: the upload path explains what to do.
+            let configuredProvider = UserDefaults.standard.string(forKey: "uploadProvider")
+            if UserDefaults.standard.bool(forKey: "uploadConfirmEnabled"), let provider = configuredProvider {
                 let title: String
                 switch provider {
                 case "gdrive": title = L("Upload to Google Drive?")

@@ -173,16 +173,35 @@ class EditorTopBarView: NSView {
         saveButton = save; destinationsButton = destinations
     }
     func setSaving(_ saving: Bool) { saveButton?.isEnabled = !saving }
-    @objc private func saveClicked() { onSave?() }
-    @objc private func destinationsClicked(_ sender: NSButton) {
+    /// With no primary and nothing picked, Save asks where the capture goes instead of saving quietly.
+    var needsDestinationChoice: Bool {
+        #if OFFLINE
+        return false
+        #else
+        return deliverySelection.linkID == nil && !deliveryDestinations.isEmpty
+        #endif
+    }
+    @objc private func saveClicked() {
+        if needsDestinationChoice { askForDestinations() } else { onSave?() }
+    }
+    @objc private func destinationsClicked(_ sender: NSButton) { showDestinations(asking: false) }
+    /// Opens the destination popover with Upload and Keep on this Mac.
+    func askForDestinations() { showDestinations(asking: true) }
+    private func showDestinations(asking: Bool) {
+        guard let anchor = destinationsButton else { return }
+        destinationPopover?.close()
         let controller = PressShotDestinationPopover(destinations: deliveryDestinations, selection: deliverySelection)
         controller.onSelection = { [weak self] in self?.deliverySelection = $0 }
         controller.onSettings = { [weak self] in self?.destinationPopover?.close(); self?.onDestinationSettings?() }
+        if asking {
+            controller.onUpload = { [weak self] in self?.destinationPopover?.close(); self?.onSave?() }
+            controller.onKeepLocal = { [weak self] in self?.destinationPopover?.close(); self?.onSave?() }
+        }
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = controller
         destinationPopover = popover
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
     }
     @objc private func primaryToolClicked(_ sender: NSButton) {
         guard let tool = AnnotationTool(rawValue: sender.tag), let view = overlayView else { return }

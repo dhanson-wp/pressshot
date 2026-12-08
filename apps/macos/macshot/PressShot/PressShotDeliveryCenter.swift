@@ -8,6 +8,7 @@ final class PressShotDeliveryCenter {
     struct Record: Codable {
         let id: String
         let createdAt: Date
+        /// The destination whose link is copied: the primary, or with no primary, the first pick.
         let primaryID: String?
         var destinationIDs: [String]
         var statuses: [String: Status]
@@ -19,7 +20,7 @@ final class PressShotDeliveryCenter {
         let fileExtension: String
         var isRecording: Bool { fileExtension != "png" }
         init(id: String, selection: PressShotDestinationSelection, fileExtension: String = "png") {
-            self.id = id; createdAt = Date(); primaryID = selection.primaryID
+            self.id = id; createdAt = Date(); primaryID = selection.linkID
             self.fileExtension = fileExtension
             destinationIDs = selection.selectedIDs.sorted()
             statuses = Dictionary(uniqueKeysWithValues: destinationIDs.map { ($0, .saved) })
@@ -179,7 +180,7 @@ final class PressShotDeliveryCenter {
         let image = record.isRecording ? nil : NSImage(contentsOf: url)
         guard record.isRecording || image != nil else { return }
         guard record.primaryID != nil else {
-            update(id) { $0.message = "Saved on this Mac · choose a primary destination in Settings" }
+            update(id) { $0.message = "Saved on this Mac · no destination chosen" }
             return
         }
         if record.isRecording, let primary = record.primaryID, let reason = recordingRestriction(primary) {

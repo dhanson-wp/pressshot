@@ -250,7 +250,10 @@ extension VideoEditorWindowController {
     @objc func uploadAction() {
         PopoverHelper.dismiss()
         guard !isExporting else { return }
-        let provider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
+        // imgbb is public hosting: never fall back to it when no primary is set.
+        guard let provider = UserDefaults.standard.string(forKey: "uploadProvider") else {
+            showStatus(PressShotDestinations.chooseDestinationMessage, isError: true); return
+        }
         let wordpress = WordPressDestinationsStore.shared.destination(provider: provider)
         let wpcom = WPComDestinationsStore.shared.destination(provider: provider)
         if provider.hasPrefix("wpcom:") && wpcom == nil { showStatus(WPComError.expired.localizedDescription, isError: true); return }

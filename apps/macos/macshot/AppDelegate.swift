@@ -2205,7 +2205,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         toast.show(status: "Uploading...")
 
-        let provider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
+        // imgbb is public hosting: never fall back to it when no primary is set.
+        guard let provider = UserDefaults.standard.string(forKey: "uploadProvider") else {
+            toast.showError(message: PressShotDestinations.chooseDestinationMessage)
+            return
+        }
         if provider.hasPrefix("wpcom:") || provider.hasPrefix("wordpress:") {
             let finish: PressShotDeliveryCenter.Completion = { result in
                 switch result {
@@ -2672,6 +2676,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             guard let image else { return }
             if kind == .markup {
                 DetachedEditorWindowController.open(image: image, fromCapture: true, disableBeautify: true)
+            } else if PressShotDestinations.primary == nil && !PressShotDestinations.available.isEmpty {
+                // No primary: open the capture so its destination is chosen before upload.
+                DetachedEditorWindowController.open(image: image, fromCapture: true, disableBeautify: true, askForDestination: true)
             } else {
                 let selection = PressShotDestinationSelection(primaryID: PressShotDestinations.primary?.id)
                 _ = PressShotDeliveryCenter.shared.submit(image: image, selection: selection)
