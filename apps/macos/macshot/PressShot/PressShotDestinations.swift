@@ -103,6 +103,7 @@ final class PressShotDestinationPopover: NSViewController {
     var onKeepLocal: (() -> Void)?
     private let destinations: [PressShotDestination]
     private var uploadButton: NSButton?
+    private static let width: CGFloat = 295
 
     init(destinations: [PressShotDestination], selection: PressShotDestinationSelection) {
         self.destinations = destinations
@@ -139,7 +140,13 @@ final class PressShotDestinationPopover: NSViewController {
             button.state = selection.selectedIDs.contains(destination.id) ? .on : .off
             button.isEnabled = !isPrimary
             button.setAccessibilityLabel(button.title)
+            // Long site addresses truncate instead of widening the popover,
+            // so every checkbox stays on the same left edge. The full name is in the tooltip.
+            button.lineBreakMode = .byTruncatingMiddle
+            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            button.toolTip = button.title
             stack.addArrangedSubview(button)
+            button.widthAnchor.constraint(lessThanOrEqualToConstant: Self.width - stack.edgeInsets.left - stack.edgeInsets.right).isActive = true
         }
         if !destinations.isEmpty {
             stack.addArrangedSubview(note(hasPrimary ? "Only the successful primary upload changes the clipboard link." : "No primary is set. The first destination you check copies its link."))
@@ -158,8 +165,9 @@ final class PressShotDestinationPopover: NSViewController {
             settings.bezelStyle = .rounded
             stack.addArrangedSubview(settings)
         }
+        stack.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
         view = stack
-        preferredContentSize = NSSize(width: 295, height: stack.fittingSize.height)
+        preferredContentSize = NSSize(width: Self.width, height: stack.fittingSize.height)
     }
     private func refreshUpload() { uploadButton?.isEnabled = selection.linkID != nil }
     @objc private func toggle(_ sender: NSButton) {
