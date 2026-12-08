@@ -277,7 +277,7 @@ extension VideoEditorWindowController {
             }
         }
         if provider != "gdrive" && provider != "s3" && !cloudup && wordpress == nil && wpcom == nil {
-            showStatus("Choose WordPress, Cloudup, Google Drive, or S3 as the primary destination for recordings.", isError: true); return
+            showStatus(PressShotDestinations.recordingDestinationsMessage(cloudupAvailable: CloudupUploader.shared.isConfigured), isError: true); return
         }
         let label = wordpress?.title ?? wpcom?.title ?? (cloudup ? "Cloudup" : provider == "s3" ? "S3" : "Drive")
         let progress: @MainActor @Sendable (Double) -> Void = { [weak self] fraction in
