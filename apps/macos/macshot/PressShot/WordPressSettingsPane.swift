@@ -60,22 +60,42 @@ final class WordPressSettingsPane: NSView {
     }
     /// One destination: name and details on the left, then Primary, then the row's own actions.
     /// Primary is a checkbox, so turning it off leaves no primary and each capture asks.
+    /// The text column has a fixed width and long lines (site URLs) truncate in the middle,
+    /// so Primary and the buttons line up in the same column on every row.
     private func destinationRow(title: String, detail: String?, id: String, actions: [NSButton]) {
-        var lines = [label(title, size: 13, bold: true, width: 300)]
-        if let detail { lines.append(label(detail, size: 11, secondary: true, width: 300)) }
+        let columnWidth: CGFloat = 280
+        var lines = [singleLine(title, size: 13, bold: true, truncation: .byTruncatingTail)]
+        for line in detail?.components(separatedBy: "\n") ?? [] {
+            lines.append(singleLine(line, size: 11, secondary: true, truncation: .byTruncatingMiddle))
+        }
         let text = NSStackView(views: lines)
         text.orientation = .vertical; text.alignment = .leading; text.spacing = 3
-        text.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        text.widthAnchor.constraint(equalToConstant: columnWidth).isActive = true
+        for line in lines { line.widthAnchor.constraint(lessThanOrEqualTo: text.widthAnchor).isActive = true }
         let primary = NSButton(checkboxWithTitle: "Primary", target: self, action: #selector(primaryToggled(_:)))
         primary.identifier = NSUserInterfaceItemIdentifier(id)
         primary.state = UserDefaults.standard.string(forKey: "uploadProvider") == id ? .on : .off
         primary.setAccessibilityLabel("Primary destination: " + title)
         primary.toolTip = "Your primary destination copies its link after each upload."
-        let row = NSStackView(views: [text, primary] + actions)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let row = NSStackView(views: [text, primary] + actions + [spacer])
         row.spacing = 10; row.alignment = .centerY; row.distribution = .fill
         separator()
         stack.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+    /// A one-line label that truncates instead of wrapping or widening its column.
+    /// The full text stays available as a tooltip.
+    private func singleLine(_ text: String, size: CGFloat, bold: Bool = false, secondary: Bool = false, truncation: NSLineBreakMode) -> NSTextField {
+        let view = NSTextField(labelWithString: text)
+        view.font = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        if secondary { view.textColor = .secondaryLabelColor }
+        view.lineBreakMode = truncation
+        view.cell?.truncatesLastVisibleLine = true
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.toolTip = text
+        return view
     }
     private func button(_ title: String, action: Selector, id: String? = nil) -> NSButton {
         let b = NSButton(title: title, target: self, action: action); b.bezelStyle = .rounded
