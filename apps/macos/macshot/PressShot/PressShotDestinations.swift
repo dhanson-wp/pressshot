@@ -66,6 +66,12 @@ enum PressShotDestinations {
     }
 
     static let chooseDestinationMessage = "No primary destination is set. Choose one in Upload destinations."
+    /// Shown when the primary destination can't take recordings. Names Cloudup only in builds
+    /// that carry a Cloudup app, so a release without it never points people at it.
+    static func recordingDestinationsMessage(cloudupAvailable: Bool) -> String {
+        let choices = cloudupAvailable ? "WordPress, Cloudup, Google Drive, or S3" : "WordPress, Google Drive, or S3"
+        return "Choose \(choices) as the primary destination for recordings."
+    }
 
     /// A new connection becomes primary only when nothing is primary and nobody turned Primary off.
     static var shouldAutoAssignPrimary: Bool {

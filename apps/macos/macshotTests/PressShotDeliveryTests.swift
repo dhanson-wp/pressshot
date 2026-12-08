@@ -179,4 +179,11 @@ final class PressShotDeliveryTests: XCTestCase {
         XCTAssertEqual(center.record(id)?.isUploading, false)
         XCTAssertNil(center.record(id)?.primaryLink)
     }
+
+    func testRecordingDestinationsMessageNamesCloudupOnlyWhenTheBuildHasIt() {
+        XCTAssertEqual(PressShotDestinations.recordingDestinationsMessage(cloudupAvailable: false),
+                       "Choose WordPress, Google Drive, or S3 as the primary destination for recordings.")
+        XCTAssertEqual(PressShotDestinations.recordingDestinationsMessage(cloudupAvailable: true),
+                       "Choose WordPress, Cloudup, Google Drive, or S3 as the primary destination for recordings.")
+    }
 }
