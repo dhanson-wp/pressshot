@@ -893,3 +893,5 @@
 "Copy Claude Code Command" = "Αντιγραφή εντολής Claude Code";
 "AI notes could not be written." = "Δεν ήταν δυνατή η εγγραφή των σημειώσεων AI.";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "Δεν υπάρχουν ακόμη σημειώσεις AI. Ενεργοποιήστε τις Σημειώσεις AI στη γραμμή εργαλείων εγγραφής και μετά εγγράψτε.";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

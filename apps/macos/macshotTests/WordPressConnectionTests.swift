@@ -122,6 +122,22 @@ final class WordPressConnectionTests: XCTestCase {
             do { _ = try await client { _ in (code, body) }.verify(discovery, credential: credential); XCTFail("Unverified account accepted") } catch { XCTAssertTrue(error is WordPressConnectionError) }
         }
     }
+    func testUploadSendsWebPFileWithMatchingTypeAndName() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".webp")
+        try Data([82,73,70,70]).write(to: file); defer { try? FileManager.default.removeItem(at: file) }
+        let response = try json(["id": 25, "source_url": "https://wordpress.example/subsite/synthetic.webp"])
+        var seen = false
+        let client = client { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "image/webp")
+            let disposition = request.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+            XCTAssertTrue(disposition.contains("filename=\"PressShot-") && disposition.hasSuffix(".webp\""))
+            seen = true
+            return (201, response)
+        }
+        _ = try await client.upload(file: file, mime: "image/webp", discovery: discovery, credential: credential)
+        XCTAssertTrue(seen)
+        do { _ = try await client.upload(file: file, mime: "image/heic", discovery: discovery, credential: credential); XCTFail("HEIC accepted") } catch { XCTAssertTrue(error is WordPressConnectionError) }
+    }
     func testUploadSendsFileBodyAndRejectsInvalidReturnedLink() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         try Data([137,80,78,71]).write(to: file); defer { try? FileManager.default.removeItem(at: file) }
@@ -271,9 +287,10 @@ final class WordPressConnectionTests: XCTestCase {
         }
         let store = WordPressDestinationsStore(defaults: defaults, credentials: MemoryCredentials(), client: api)
         let destination = try store.save(discovery: discovery, credential: credential, userID: 3)
-        let image = ImageProbe.makeImage(width: 8, height: 8) { $0.setFillColor(NSColor.red.cgColor); $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        try Data([137,80,78,71]).write(to: file); defer { try? FileManager.default.removeItem(at: file) }
         let result = await withCheckedContinuation { continuation in
-            store.uploadImage(provider: destination.providerID, image: image) { continuation.resume(returning: $0) }
+            store.uploadImage(provider: destination.providerID, file: file) { continuation.resume(returning: $0) }
         }
         return try result.get()
     }

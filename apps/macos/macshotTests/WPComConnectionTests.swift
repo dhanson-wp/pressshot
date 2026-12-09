@@ -84,6 +84,52 @@ final class WPComConnectionTests: XCTestCase {
         XCTAssertEqual(result.mediaID, 42); XCTAssertNil(result.videoPressGUID)
         XCTAssertEqual(result.link.absoluteString, "https://images.example/synthetic.png")
     }
+    func testWebPImageUsesMatchingFilenameAndContentType() async throws {
+        let file = try file(ext: "webp"); defer { try? FileManager.default.removeItem(at: file) }
+        let data = try json(["id": 43, "source_url": "https://images.example/synthetic.webp"])
+        var body = ""
+        let api = client { request in
+            var bytes = Data()
+            if let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: buffer.count); if n <= 0 { break }; bytes.append(buffer, count: n) }
+            }
+            body = String(decoding: bytes, as: UTF8.self)
+            return (200, [:], data)
+        }
+        _ = try await api.uploadImage(file: file, siteID: 7, token: "synthetic")
+        XCTAssertTrue(body.contains("Content-Type: image/webp"))
+        XCTAssertNotNil(body.range(of: #"filename="PressShot-[0-9A-F-]+\.webp""#, options: .regularExpression))
+    }
+    func testJPEGImageUsesMatchingFilenameAndContentType() async throws {
+        let file = try file(ext: "jpg"); defer { try? FileManager.default.removeItem(at: file) }
+        let data = try json(["id": 44, "source_url": "https://images.example/synthetic.jpg"])
+        var body = ""
+        let api = client { request in
+            var bytes = Data()
+            if let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: buffer.count); if n <= 0 { break }; bytes.append(buffer, count: n) }
+            }
+            body = String(decoding: bytes, as: UTF8.self)
+            return (200, [:], data)
+        }
+        _ = try await api.uploadImage(file: file, siteID: 7, token: "synthetic")
+        XCTAssertTrue(body.contains("Content-Type: image/jpeg"))
+        XCTAssertNotNil(body.range(of: #"filename="PressShot-[0-9A-F-]+\.jpg""#, options: .regularExpression))
+    }
+    func testAVIFImageIsRefused() async throws {
+        let file = try file(ext: "avif"); defer { try? FileManager.default.removeItem(at: file) }
+        do { _ = try await client { _ in (200, [:], Data()) }.uploadImage(file: file, siteID: 7, token: "synthetic"); XCTFail("AVIF accepted") }
+        catch { XCTAssertEqual(error as? WPComError, .invalidResponse) }
+    }
+    func testHEICImageIsRefused() async throws {
+        let file = try file(ext: "heic"); defer { try? FileManager.default.removeItem(at: file) }
+        do { _ = try await client { _ in (200, [:], Data()) }.uploadImage(file: file, siteID: 7, token: "synthetic"); XCTFail("HEIC accepted") }
+        catch { XCTAssertEqual(error as? WPComError, .invalidResponse) }
+    }
     func testImageLinkIgnoresRetiredLibraryField() async throws {
         let file = try file(ext: "png"); defer { try? FileManager.default.removeItem(at: file) }
         let data = try json(["id": 42, "source_url": "https://images.example/synthetic.png", "pressshot_library": "https://library.example"])

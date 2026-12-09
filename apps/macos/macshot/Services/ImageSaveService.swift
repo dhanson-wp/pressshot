@@ -194,7 +194,9 @@ enum ImageSaveService {
         guard let prepared = prepare(image, completion: completion) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [prepared.format.utType]
-        panel.nameFieldStringValue = suggestedFilename
+        // Callers suggest a name with the settings' extension; the prepared
+        // format can differ (WebP too large for the format saves as JPEG).
+        panel.nameFieldStringValue = suggestedFilename.map { (($0 as NSString).deletingPathExtension as NSString).appendingPathExtension(prepared.format.fileExtension) ?? $0 }
             ?? (defaultRelativePath(windowTitle: windowTitle, appName: appName, format: prepared.format) as NSString).lastPathComponent
         panel.directoryURL = SaveDirectoryAccess.directoryHint()
         panel.canCreateDirectories = true

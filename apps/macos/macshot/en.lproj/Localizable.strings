@@ -248,7 +248,8 @@
 "PNG is always included so every app can paste" = "PNG is always included so every app can paste";
 "Quality:" = "Quality:";
 "%d%%" = "%d%%";
-"Save at standard resolution (1x)" = "Save at standard resolution (1x)";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";
 "Halves dimensions on Retina displays, ~4x smaller files" = "Halves dimensions on Retina displays, ~4x smaller files";
 "Embed sRGB color profile" = "Embed sRGB color profile";
 "Ensures consistent colors across different displays" = "Ensures consistent colors across different displays";

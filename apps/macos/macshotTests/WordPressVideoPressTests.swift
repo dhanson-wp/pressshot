@@ -176,8 +176,12 @@ final class WordPressVideoPressTests: XCTestCase {
         }
         defer { TestDefaultsSuite.remove(defaults, named: suite) }
         let image = ImageProbe.makeImage(width: 8, height: 8) { $0.setFillColor(NSColor.red.cgColor); $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+        let cg = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        try XCTUnwrap(ImageEncoder.encodeWithCGImageDestination(cgImage: cg, type: "public.png", lossyQuality: nil)).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
         let result = await withCheckedContinuation { continuation in
-            store.uploadImage(provider: destination.providerID, image: image) { continuation.resume(returning: $0) }
+            store.uploadImage(provider: destination.providerID, file: file) { continuation.resume(returning: $0) }
         }
         XCTAssertEqual(try result.get(), .init(link: "https://wordpress.example/s/Img1"))
         XCTAssertFalse(paths.contains(ticketPath))

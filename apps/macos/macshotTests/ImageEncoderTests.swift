@@ -35,6 +35,21 @@ final class ImageEncoderTests: XCTestCase {
         }
     }
 
+    func testTemporaryUploadFileFollowsSettingWithPrivatePermissions() throws {
+        let source = ImageProbe.quadrantImage(width: 16, height: 16)
+        for (setting, expected) in [(ImageEncoder.Format.png, "png"), (.jpeg, "jpg"), (.webp, "webp"), (.heic, "webp")] {
+            var prepared: ImageEncoder.PreparedImage?
+            withDefaults(["imageFormat": setting.rawValue]) { prepared = try? ImageEncoder.PreparedImage(source).forUpload() }
+            let file = try XCTUnwrap(prepared).writeTemporaryUploadFile()
+            defer { try? FileManager.default.removeItem(at: file) }
+            XCTAssertEqual(file.pathExtension, expected)
+            XCTAssertTrue(file.lastPathComponent.hasPrefix("pressshot_upload_"))
+            let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+            XCTAssertEqual(mode, 0o600)
+            XCTAssertGreaterThan((try Data(contentsOf: file)).count, 0)
+        }
+    }
+
     func testUnavailableFormatsAreNeverOffered() {
         for format in ImageEncoder.Format.allCases where !ImageEncoder.availableFormats.contains(format) {
             XCTAssertFalse(ImageEncoder.isFormatAvailable(format))
@@ -42,11 +57,143 @@ final class ImageEncoderTests: XCTestCase {
         XCTAssertTrue(ImageEncoder.availableFormats.contains(.png), "PNG must always be available")
     }
 
-    func testFormatFallsBackToPNGForAnUnknownSetting() {
+    func testFormatFallsBackToTheDefaultForAnUnknownSetting() {
         withDefaults(["imageFormat": "tga-from-the-future"]) {
-            XCTAssertEqual(ImageEncoder.format, .png)
-            XCTAssertEqual(ImageEncoder.fileExtension, "png")
+            XCTAssertEqual(ImageEncoder.format, .webp)
+            XCTAssertEqual(ImageEncoder.fileExtension, "webp")
         }
+    }
+
+    func testDefaultsAreWebPAt85AndOneX() {
+        withDefaults(["imageFormat": nil, "imageQuality": nil, "downscaleRetina": nil]) {
+            XCTAssertEqual(ImageEncoder.format, .webp)
+            XCTAssertEqual(ImageEncoder.defaultFormat, .webp)
+            XCTAssertEqual(ImageEncoder.quality, 0.85)
+            XCTAssertTrue(ImageEncoder.downscaleRetina)
+        }
+    }
+
+    func testExplicitChoicesWin() {
+        withDefaults(["imageFormat": "png", "downscaleRetina": false]) {
+            XCTAssertEqual(ImageEncoder.format, .png)
+            XCTAssertFalse(ImageEncoder.downscaleRetina)
+        }
+    }
+
+    func testUploadFormatMapsUnsupportedFormatsToWebP() {
+        XCTAssertEqual(ImageEncoder.Format.heic.uploadFormat, .webp)
+        XCTAssertEqual(ImageEncoder.Format.avif.uploadFormat, .webp)
+        XCTAssertEqual(ImageEncoder.Format.png.uploadFormat, .png)
+        XCTAssertEqual(ImageEncoder.Format.jpeg.uploadFormat, .jpeg)
+        XCTAssertEqual(ImageEncoder.Format.webp.uploadFormat, .webp)
+        XCTAssertEqual(ImageEncoder.Format.png.mimeType, "image/png")
+        XCTAssertEqual(ImageEncoder.Format.jpeg.mimeType, "image/jpeg")
+        XCTAssertEqual(ImageEncoder.Format.webp.mimeType, "image/webp")
+        XCTAssertEqual(ImageEncoder.Format(fileExtension: "jpg"), .jpeg)
+        XCTAssertEqual(ImageEncoder.Format(fileExtension: "jpeg"), .jpeg)
+        XCTAssertEqual(ImageEncoder.Format(fileExtension: "png"), .png)
+        XCTAssertEqual(ImageEncoder.Format(fileExtension: "webp"), .webp)
+        XCTAssertEqual(ImageEncoder.Format(fileExtension: "heic"), .heic)
+        XCTAssertEqual(ImageEncoder.Format(fileExtension: "avif"), .avif)
+        XCTAssertNil(ImageEncoder.Format(fileExtension: "gif"))
+    }
+
+    func testForUploadKeepsQualityAndScale() throws {
+        let retina = retinaImage(logicalWidth: 20, logicalHeight: 15, scale: 2)
+        var prepared: ImageEncoder.PreparedImage?
+        try withDefaults(["imageFormat": "heic", "imageQuality": 0.5, "downscaleRetina": true]) {
+            prepared = try ImageEncoder.PreparedImage(retina)
+        }
+        let upload = try XCTUnwrap(prepared).forUpload()
+        XCTAssertEqual(upload.format, .webp)
+        XCTAssertEqual(upload.quality, 0.5)
+        XCTAssertTrue(upload.downscaleRetina)
+        let data = try XCTUnwrap(upload.encode())
+        let decoded = try XCTUnwrap(ImageProbe.bitmap(from: try XCTUnwrap(NSImage(data: data))))
+        XCTAssertEqual(decoded.pixelsWide, 20)
+        XCTAssertEqual(decoded.pixelsHigh, 15)
+    }
+
+    func testForUploadKeepsFullSizeWhenOneXIsOff() throws {
+        let retina = retinaImage(logicalWidth: 20, logicalHeight: 15, scale: 2)
+        var prepared: ImageEncoder.PreparedImage?
+        try withDefaults(["imageFormat": "webp", "downscaleRetina": false]) {
+            prepared = try ImageEncoder.PreparedImage(retina)
+        }
+        let upload = try XCTUnwrap(prepared).forUpload()
+        XCTAssertFalse(upload.downscaleRetina)
+        let data = try XCTUnwrap(upload.encode())
+        let decoded = try XCTUnwrap(ImageProbe.bitmap(from: try XCTUnwrap(NSImage(data: data))))
+        XCTAssertEqual(decoded.pixelsWide, 40)
+        XCTAssertEqual(decoded.pixelsHigh, 30)
+    }
+
+    // MARK: - WebP size limit
+
+    /// A thin image keeps the test small while crossing WebP's 16,383 px limit.
+    private func prepared(width: Int, height: Int, pointWidth: Int? = nil, pointHeight: Int? = nil,
+                          format: ImageEncoder.Format, downscale: Bool) throws -> ImageEncoder.PreparedImage {
+        let pixels = ImageProbe.solidImage(width: width, height: height)
+        let cgImage = try XCTUnwrap(pixels.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let source = NSImage(cgImage: cgImage, size: NSSize(width: pointWidth ?? width, height: pointHeight ?? height))
+        var result: ImageEncoder.PreparedImage?
+        try withDefaults(["imageFormat": format.rawValue, "downscaleRetina": downscale]) {
+            result = try ImageEncoder.PreparedImage(source)
+        }
+        return try XCTUnwrap(result)
+    }
+
+    private func decodedSize(_ data: Data?) throws -> (Int, Int) {
+        let bitmap = try XCTUnwrap(ImageProbe.bitmap(from: try XCTUnwrap(NSImage(data: try XCTUnwrap(data)))))
+        return (bitmap.pixelsWide, bitmap.pixelsHigh)
+    }
+
+    func testWebPTooTallFallsBackToJPEG() throws {
+        let tall = try prepared(width: 2, height: 16_384, format: .webp, downscale: false)
+        XCTAssertEqual(tall.format, .jpeg)
+        XCTAssertEqual(tall.forUpload().format, .jpeg)
+        let data = tall.encode()
+        XCTAssertEqual(data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap(CGImageSourceGetType) as String?, "public.jpeg")
+        let size = try decodedSize(data)
+        XCTAssertEqual(size.0, 2); XCTAssertEqual(size.1, 16_384)
+    }
+
+    func testWebPTooWideFallsBackToJPEGForUploadOfHEIC() throws {
+        let wide = try prepared(width: 16_384, height: 2, format: .heic, downscale: false)
+        XCTAssertEqual(wide.format, .heic, "HEIC has no 16,383 px limit")
+        XCTAssertEqual(wide.forUpload().format, .jpeg)
+        XCTAssertNotNil(wide.forUpload().encode())
+    }
+
+    func testWebPJustUnderTheLimitStaysWebP() throws {
+        let tall = try prepared(width: 2, height: 16_383, format: .webp, downscale: false)
+        XCTAssertEqual(tall.format, .webp)
+        XCTAssertEqual(tall.forUpload().format, .webp)
+        let size = try decodedSize(tall.encode())
+        XCTAssertEqual(size.1, 16_383)
+    }
+
+    func testWebPLimitUsesTheOutputSizeAfterOneX() throws {
+        let retina = try prepared(width: 4, height: 32_766, pointWidth: 2, pointHeight: 16_383, format: .webp, downscale: true)
+        XCTAssertEqual(retina.format, .webp, "1x output is 16,383 px, within the limit")
+        let full = try prepared(width: 4, height: 32_766, pointWidth: 2, pointHeight: 16_383, format: .webp, downscale: false)
+        XCTAssertEqual(full.format, .jpeg)
+    }
+
+    func testEncodeFileExtensionMatchesTheBytes() throws {
+        let pixels = ImageProbe.solidImage(width: 2, height: 16_384)
+        var file: (data: Data, fileExtension: String)?
+        withDefaults(["imageFormat": "webp", "downscaleRetina": false]) { file = ImageEncoder.encodeFile(pixels) }
+        XCTAssertEqual(file?.fileExtension, "jpg")
+    }
+
+    func testOneXLeavesNonRetinaImagesAlone() throws {
+        let plain = ImageProbe.quadrantImage(width: 30, height: 20)
+        var data: Data?
+        withDefaults(["imageFormat": "png", "downscaleRetina": true]) { data = ImageEncoder.encode(plain) }
+        let decoded = try XCTUnwrap(ImageProbe.bitmap(from: try XCTUnwrap(NSImage(data: try XCTUnwrap(data)))))
+        XCTAssertEqual(decoded.pixelsWide, 30)
+        XCTAssertEqual(decoded.pixelsHigh, 20)
     }
 
     func testFileExtensionAndTypeMatchTheSelectedFormat() {
@@ -214,9 +361,10 @@ final class ImageEncoderTests: XCTestCase {
         XCTAssertEqual(actual.greenComponent, expected.greenComponent, accuracy: 0.05)
     }
 
-    func testWebPRefusesImagesBeyondItsSizeLimitInsteadOfAllocating() {
+    func testWebPBeyondItsSizeLimitStillSaves() {
+        // Past 16,383 px the prepared format is JPEG, so a tall scroll capture never fails to save.
         let tall = ImageProbe.solidImage(width: 2, height: ImageEncoder.webPMaximumDimension + 1)
-        withDefaults(["imageFormat": "webp"]) { XCTAssertNil(ImageEncoder.encode(tall)) }
+        withDefaults(["imageFormat": "webp"]) { XCTAssertNotNil(ImageEncoder.encode(tall)) }
         let edge = ImageProbe.solidImage(width: 2, height: ImageEncoder.webPMaximumDimension)
         withDefaults(["imageFormat": "webp"]) { XCTAssertNotNil(ImageEncoder.encode(edge)) }
     }

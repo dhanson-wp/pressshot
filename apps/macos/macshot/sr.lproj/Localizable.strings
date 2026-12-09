@@ -893,3 +893,5 @@
 "Copy Claude Code Command" = "Копирај команду за Claude Code";
 "AI notes could not be written." = "AI белешке није било могуће уписати.";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "Још нема AI белешки. Укључите AI белешке на траци алата за снимање, па снимајте.";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

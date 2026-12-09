@@ -85,16 +85,11 @@ final class WPComDestinationsStore {
         // Do not create an upstream asset until owner-only ingest is verified.
         throw WPComError.privateVideoUnavailable
     }
-    func uploadImage(provider: String, image: NSImage, completion: @escaping PressShotDeliveryCenter.Completion) {
-        guard let destination = destination(provider: provider), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { completion(.failure(WPComError.invalidResponse)); return }
+    func uploadImage(provider: String, file: URL, completion: @escaping PressShotDeliveryCenter.Completion) {
+        guard let destination = destination(provider: provider) else { completion(.failure(WPComError.invalidResponse)); return }
         Task {
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-            defer { try? FileManager.default.removeItem(at: file) }
             do {
                 let token = try token(for: destination)
-                try data.write(to: file, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
                 let result = try await client.uploadImage(file: file, siteID: destination.siteID, token: token)
                 completion(.success(.init(link: result.link.absoluteString)))
             } catch { completion(.failure(error)) }

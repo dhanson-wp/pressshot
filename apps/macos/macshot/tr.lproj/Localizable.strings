@@ -893,3 +893,5 @@
 "Copy Claude Code Command" = "Claude Code Komutunu Kopyala";
 "AI notes could not be written." = "Yapay zeka notları yazılamadı.";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "Henüz yapay zeka notu yok. Kayıt araç çubuğunda Yapay Zeka Notları'nı açın, sonra kaydedin.";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

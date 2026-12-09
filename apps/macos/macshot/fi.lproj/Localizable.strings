@@ -891,3 +891,5 @@
 "Copy Claude Code Command" = "Kopioi Claude Code -komento";
 "AI notes could not be written." = "Tekoälymuistiinpanoja ei voitu kirjoittaa.";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "Tekoälymuistiinpanoja ei vielä ole. Ota Tekoälymuistiinpanot käyttöön tallennuksen työkalupalkissa ja tallenna sitten.";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

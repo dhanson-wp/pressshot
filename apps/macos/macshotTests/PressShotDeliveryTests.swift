@@ -186,4 +186,102 @@ final class PressShotDeliveryTests: XCTestCase {
         XCTAssertEqual(PressShotDestinations.recordingDestinationsMessage(cloudupAvailable: true),
                        "Choose WordPress, Cloudup, Google Drive, or S3 as the primary destination for recordings.")
     }
+    private func retinaImage() -> NSImage {
+        let base = ImageProbe.makeImage(width: 64, height: 48) { context in
+            context.setFillColor(NSColor.systemRed.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+        }
+        base.size = NSSize(width: 32, height: 24)
+        return base
+    }
+    func testScreenshotPendingCopyUsesTheUploadFormat() async throws {
+        var received: [URL] = []
+        let center = PressShotDeliveryCenter(directory: directory, transport: { _, file, _ in received.append(file) }, copyLink: { _ in })
+        var id: String?
+        withDefaults(["imageFormat": "webp", "downscaleRetina": true]) {
+            id = center.submit(image: retinaImage(), selection: .init(primaryID: "primary"))
+        }
+        await MediaExportCoordinator.shared.waitUntilIdle()
+        let url = try XCTUnwrap(center.fileURL(try XCTUnwrap(id)))
+        XCTAssertEqual(url.pathExtension, "webp")
+        let bitmap = try XCTUnwrap(ImageProbe.bitmap(from: try XCTUnwrap(NSImage(contentsOf: url))))
+        XCTAssertEqual(bitmap.pixelsWide, 32)
+        XCTAssertEqual(bitmap.pixelsHigh, 24)
+        XCTAssertEqual(received, [url])
+    }
+    func testHEICSettingStoresWebPForUpload() async throws {
+        let center = PressShotDeliveryCenter(directory: directory, transport: { _, _, _ in }, copyLink: { _ in })
+        var id: String?
+        withDefaults(["imageFormat": "heic"]) {
+            id = center.submit(image: image(), selection: .init(primaryID: "primary"))
+        }
+        await MediaExportCoordinator.shared.waitUntilIdle()
+        XCTAssertEqual(try XCTUnwrap(center.fileURL(try XCTUnwrap(id))).pathExtension, "webp")
+    }
+    func testTooTallForWebPStoresJPEGForUpload() async throws {
+        var received: [URL] = []
+        let center = PressShotDeliveryCenter(directory: directory, transport: { _, file, _ in received.append(file) }, copyLink: { _ in })
+        var id: String?
+        withDefaults(["imageFormat": "webp", "downscaleRetina": false]) {
+            id = center.submit(image: ImageProbe.solidImage(width: 2, height: 16_384), selection: .init(primaryID: "primary"))
+        }
+        await MediaExportCoordinator.shared.waitUntilIdle()
+        let url = try XCTUnwrap(center.fileURL(try XCTUnwrap(id)))
+        XCTAssertEqual(url.pathExtension, "jpg")
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetType(source) as String?, "public.jpeg")
+        XCTAssertEqual(received, [url])
+    }
+    func testRetryRefusesAnUnreadablePendingCapture() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = UUID().uuidString
+        var webp: Data?
+        withDefaults(["imageFormat": "webp"]) { webp = ImageEncoder.encode(ImageProbe.quadrantImage()) }
+        let full = try XCTUnwrap(webp)
+        try full.prefix(full.count / 2).write(to: directory.appendingPathComponent(id + ".webp"))
+        let json = "{\"id\":\"\(id)\",\"fileExtension\":\"webp\",\"primaryID\":\"primary\",\"destinationIDs\":[\"primary\"],\"statuses\":{\"primary\":\"failed\"}}"
+        try Data(json.utf8).write(to: directory.appendingPathComponent(id + ".json"))
+        let center = PressShotDeliveryCenter(directory: directory, transport: { _, _, _ in XCTFail("Must not upload unreadable bytes") }, copyLink: { _ in })
+        center.retry(id)
+        XCTAssertEqual(center.record(id)?.isUploading, false)
+        XCTAssertEqual(center.record(id)?.message, "Couldn’t read the saved capture. Take it again.")
+    }
+    func testRetrySendsTheSameFile() async throws {
+        var received: [URL] = []
+        var pending: [String: PressShotDeliveryCenter.Completion] = [:]
+        let center = PressShotDeliveryCenter(directory: directory, transport: { provider, file, done in received.append(file); pending[provider] = done }, copyLink: { _ in })
+        let id = try XCTUnwrap(center.submit(image: image(), selection: .init(primaryID: "primary")))
+        await MediaExportCoordinator.shared.waitUntilIdle()
+        let url = try XCTUnwrap(center.fileURL(id))
+        let before = try Data(contentsOf: url)
+        pending["primary"]?(.failure(URLError(.notConnectedToInternet)))
+        center.retry(id)
+        XCTAssertEqual(received, [url, url])
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    }
+    func testOlderPNGPendingCaptureStillRetries() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = UUID().uuidString
+        let png = try XCTUnwrap(ImageEncoder.encodeWithCGImageDestination(cgImage: try XCTUnwrap(image().cgImage(forProposedRect: nil, context: nil, hints: nil)), type: "public.png", lossyQuality: nil))
+        try png.write(to: directory.appendingPathComponent(id + ".png"))
+        let json = "{\"id\":\"\(id)\",\"createdAt\":0,\"primaryID\":\"primary\",\"destinationIDs\":[\"primary\"],\"statuses\":{\"primary\":\"failed\"},\"links\":{},\"notes\":{},\"message\":\"x\"}"
+        try Data(json.utf8).write(to: directory.appendingPathComponent(id + ".json"))
+        var received: [URL] = []
+        let center = PressShotDeliveryCenter(directory: directory, transport: { _, file, _ in received.append(file) }, copyLink: { _ in })
+        XCTAssertEqual(center.record(id)?.isRecording, false)
+        center.retry(id)
+        XCTAssertEqual(received.map(\.pathExtension), ["png"])
+        XCTAssertEqual(received.first, center.fileURL(id))
+    }
+    func testUnknownPendingExtensionIsIgnored() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = UUID().uuidString
+        try Data("x".utf8).write(to: directory.appendingPathComponent(id + ".heic"))
+        let json = "{\"id\":\"\(id)\",\"fileExtension\":\"heic\",\"primaryID\":\"primary\",\"destinationIDs\":[\"primary\"]}"
+        try Data(json.utf8).write(to: directory.appendingPathComponent(id + ".json"))
+        let center = PressShotDeliveryCenter(directory: directory, transport: { _, _, _ in XCTFail("Must not upload") }, copyLink: { _ in })
+        XCTAssertNil(center.record(id))
+    }
 }

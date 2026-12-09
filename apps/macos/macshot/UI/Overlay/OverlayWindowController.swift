@@ -713,10 +713,10 @@ extension OverlayWindowController: OverlayViewDelegate {
         guard var image = captureRegion() else { return }
         image = applyBeautifyIfNeeded(image) ?? image
         let annotationData = currentAnnotationDataForHistory()
-        guard let imageData = ImageEncoder.encode(image) else { return }
+        guard let encoded = ImageEncoder.encodeFile(image) else { return }
         let tempURL = TmpScratchDirectory.makeURL(
-            filename: FilenameFormatter.defaultImageFilename(windowTitle: capturedWindowTitle))
-        try? imageData.write(to: tempURL)
+            filename: FilenameFormatter.defaultImageFilename(windowTitle: capturedWindowTitle, fileExtension: encoded.fileExtension))
+        try? encoded.data.write(to: tempURL)
 
         // Get the screen position of the share button
         let screenRect: NSRect

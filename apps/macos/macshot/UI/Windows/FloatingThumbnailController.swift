@@ -370,10 +370,10 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     }
 
     private func makeCurrentImageFileURL() -> URL? {
-        guard let encodedData = ImageEncoder.encode(image) else { return nil }
-        let url = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
+        guard let encoded = ImageEncoder.encodeFile(image) else { return nil }
+        let url = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename(fileExtension: encoded.fileExtension))
         do {
-            try encodedData.write(to: url)
+            try encoded.data.write(to: url)
             return url
         } catch {
             return nil
@@ -660,10 +660,10 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
     private func startDrag(event: NSEvent) {
         guard let view = thumbnailView else { return }
-        guard let encodedData = ImageEncoder.encode(image) else { return }
+        guard let encoded = ImageEncoder.encodeFile(image) else { return }
 
-        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
-        do { try encodedData.write(to: tempURL) } catch { return }
+        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename(fileExtension: encoded.fileExtension))
+        do { try encoded.data.write(to: tempURL) } catch { return }
 
         let draggingItem = NSDraggingItem(pasteboardWriter: tempURL as NSURL)
         draggingItem.setDraggingFrame(view.bounds, contents: image)

@@ -2035,11 +2035,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 let template = rawTemplate.contains("{index}") ? rawTemplate : "\(rawTemplate)-{index}"
                 let batchDate = Date()
 
+                // Prepare on the main actor; each file's extension follows its own
+                // prepared format (a WebP too large for the format saves as JPEG).
+                let prepared = images.map { try? ImageEncoder.PreparedImage($0) }
                 DispatchQueue.global(qos: .userInitiated).async {
-                    for (i, image) in images.enumerated() {
-                        guard let data = ImageEncoder.encode(image) else { continue }
+                    for (i, item) in prepared.enumerated() {
+                        guard let item, let data = item.encode() else { continue }
                         let base = FilenameFormatter.format(template: template, index: i + 1, date: batchDate)
-                        let filename = "\(base).\(ImageEncoder.fileExtension)"
+                        let filename = "\(base).\(item.format.fileExtension)"
                         let fileURL = dirURL.appendingPathComponent(filename)
                         try? data.write(to: fileURL)
                     }
@@ -2221,8 +2224,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 case .failure(let error): toast.showError(message: error.localizedDescription)
                 }
             }
-            if provider.hasPrefix("wpcom:") { WPComDestinationsStore.shared.uploadImage(provider: provider, image: image, completion: finish) }
-            else { WordPressDestinationsStore.shared.uploadImage(provider: provider, image: image, completion: finish) }
+            guard let prepared = try? ImageEncoder.PreparedImage(image).forUpload() else {
+                // Shown as "Upload failed: …"; a CocoaError here read like a failed save.
+                finish(.failure(NSError(domain: "PressShotUpload", code: 1, userInfo: [NSLocalizedDescriptionKey: L("Could not encode the screenshot.")])))
+                return
+            }
+            Task { @MainActor in
+                let file: URL
+                do { file = try await Task.detached(priority: .userInitiated) { try prepared.writeTemporaryUploadFile() }.value }
+                catch { finish(.failure(error)); return }
+                let done: PressShotDeliveryCenter.Completion = { result in
+                    try? FileManager.default.removeItem(at: file)
+                    finish(result)
+                }
+                if provider.hasPrefix("wpcom:") { WPComDestinationsStore.shared.uploadImage(provider: provider, file: file, completion: done) }
+                else { WordPressDestinationsStore.shared.uploadImage(provider: provider, file: file, completion: done) }
+            }
             return
         }
 

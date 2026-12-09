@@ -18,7 +18,7 @@ final class PressShotDeliveryCenter {
         var message: String
         var historyEntryID: String?
         let fileExtension: String
-        var isRecording: Bool { fileExtension != "png" }
+        var isRecording: Bool { fileExtension == "mp4" || fileExtension == "mov" }
         init(id: String, selection: PressShotDestinationSelection, fileExtension: String = "png") {
             self.id = id; createdAt = Date(); primaryID = selection.linkID
             self.fileExtension = fileExtension
@@ -32,7 +32,7 @@ final class PressShotDeliveryCenter {
             id = try c.decode(String.self, forKey: .id)
             guard UUID(uuidString: id) != nil else { throw CocoaError(.fileReadCorruptFile) }
             fileExtension = try c.decodeIfPresent(String.self, forKey: .fileExtension) ?? "png"
-            guard ["png", "mp4", "mov"].contains(fileExtension) else { throw CocoaError(.fileReadCorruptFile) }
+            guard ["png", "jpg", "webp", "mp4", "mov"].contains(fileExtension) else { throw CocoaError(.fileReadCorruptFile) }
             createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? .distantPast
             primaryID = try? c.decode(String.self, forKey: .primaryID)
             destinationIDs = (try? c.decode([String].self, forKey: .destinationIDs)) ?? []
@@ -55,7 +55,7 @@ final class PressShotDeliveryCenter {
         init(stringLiteral value: String) { self.init(link: value) }
     }
     typealias Completion = @MainActor (Result<Delivered, Error>) -> Void
-    typealias Transport = (String, NSImage, @escaping Completion) -> Void
+    typealias Transport = (String, URL, @escaping Completion) -> Void
     typealias RecordingTransport = (String, URL, @escaping Completion) -> Void
     static let shared = PressShotDeliveryCenter()
     static let changed = Notification.Name("pressshot.deliveryChanged")
@@ -149,17 +149,16 @@ final class PressShotDeliveryCenter {
     /// Own an immutable pixel snapshot before allowing the editor to change.
     @discardableResult
     func submit(image: NSImage, selection: PressShotDestinationSelection) -> String? {
-        guard saving < 3, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let record = Record(id: UUID().uuidString, selection: selection)
+        guard saving < 3, let prepared = try? ImageEncoder.PreparedImage(image).forUpload() else { return nil }
+        let record = Record(id: UUID().uuidString, selection: selection, fileExtension: prepared.format.fileExtension)
         records.insert(record, at: 0)
         saving += 1
-        let snapshot = PixelSnapshot(cg)
         let directory = self.directory
         changed(record.id)
         let id = record.id
         MediaExportCoordinator.shared.start(title: "Save capture", status: "Saving on this Mac", operation: { cancellation, _ in
             try cancellation.beginPublication()
-            try await Self.savePNG(snapshot, id: id, directory: directory)
+            try await Self.saveEncoded(prepared, id: id, directory: directory)
         }, completion: { [weak self] result in
             guard let self else { return }
             self.saving -= 1
@@ -177,8 +176,6 @@ final class PressShotDeliveryCenter {
     func retry(_ id: String) {
         guard let record = record(id), !record.isUploading,
               let url = fileURL(id), FileManager.default.fileExists(atPath: url.path) else { return }
-        let image = record.isRecording ? nil : NSImage(contentsOf: url)
-        guard record.isRecording || image != nil else { return }
         guard record.primaryID != nil else {
             update(id) { $0.message = "Saved on this Mac · no destination chosen" }
             return
@@ -189,6 +186,11 @@ final class PressShotDeliveryCenter {
         }
         let ids = record.destinationIDs.filter { record.statuses[$0] != .uploaded }
         guard !ids.isEmpty else { return }
+        // A damaged pending file would upload as a broken image; stop here instead.
+        if !record.isRecording, !Self.isReadableImage(url) {
+            update(id) { $0.message = "Couldn’t read the saved capture. Take it again." }
+            return
+        }
         // Mark every destination before starting: synchronous test transports and
         // fast callbacks must not make a partially started job appear complete.
         update(id) { value in
@@ -198,11 +200,11 @@ final class PressShotDeliveryCenter {
         for destination in ids {
             let done: Completion = { [weak self] result in self?.finish(id, destination: destination, result: result) }
             if record.isRecording { recordingTransport(destination, url, done) }
-            else if let image { transport(destination, image, done) }
+            else { transport(destination, url, done) }
         }
     }
 
-    /// Additional uploads reuse the saved pixels and never repeat completed destinations.
+    /// Additional uploads reuse the saved file and never repeat completed destinations.
     func addDestinations(_ ids: Set<String>, to id: String) {
         guard let record = record(id), record.primaryLink != nil, !record.isUploading else { return }
         update(id) { value in
@@ -243,13 +245,20 @@ final class PressShotDeliveryCenter {
         }
     }
 
-    nonisolated private static func savePNG(_ snapshot: PixelSnapshot, id: String, directory: URL) async throws {
+    nonisolated private static func isReadableImage(_ url: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
+        return CGImageSourceGetCount(source) > 0
+    }
+
+    nonisolated private static func saveEncoded(_ prepared: ImageEncoder.PreparedImage, id: String, directory: URL) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-                    guard let data = NSBitmapImageRep(cgImage: snapshot.image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-                    try data.write(to: directory.appendingPathComponent(id + ".png"), options: .atomic)
+                    guard let data = prepared.encode() else { throw CocoaError(.fileWriteUnknown) }
+                    let target = directory.appendingPathComponent(id + "." + prepared.format.fileExtension)
+                    try data.write(to: target, options: .atomic)
+                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
                     continuation.resume()
                 } catch { continuation.resume(throwing: error) }
             }
@@ -268,20 +277,17 @@ final class PressShotDeliveryCenter {
     private func changed(_ id: String) {
         NotificationCenter.default.post(name: Self.changed, object: self, userInfo: ["id": id])
     }
-    private final class PixelSnapshot: @unchecked Sendable {
-        let image: CGImage
-        init(_ image: CGImage) { self.image = image }
-    }
-    private static func upload(_ provider: String, image: NSImage, completion: @escaping Completion) {
+    private static func upload(_ provider: String, file: URL, completion: @escaping Completion) {
         #if !OFFLINE
         if provider.hasPrefix("wpcom:") {
-            WPComDestinationsStore.shared.uploadImage(provider: provider, image: image, completion: completion)
+            WPComDestinationsStore.shared.uploadImage(provider: provider, file: file, completion: completion)
             return
         }
         if provider.hasPrefix("wordpress:") {
-            WordPressDestinationsStore.shared.uploadImage(provider: provider, image: image, completion: completion)
+            WordPressDestinationsStore.shared.uploadImage(provider: provider, file: file, completion: completion)
             return
         }
+        guard let image = NSImage(contentsOf: file) else { completion(.failure(CocoaError(.fileReadCorruptFile))); return }
         switch provider {
         case "gdrive" where GoogleDriveUploader.shared.isSignedIn:
             GoogleDriveUploader.shared.uploadImage(image) { completion($0.map { Delivered(link: $0) }) }

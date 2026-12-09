@@ -220,7 +220,7 @@ final class WordPressClient {
         return id
     }
     func upload(file: URL, mime: String, discovery: WordPressDiscovery, credential: WordPressCredential) async throws -> WordPressUpload {
-        let allowed = ["image/png": "png", "image/jpeg": "jpg", "video/mp4": "mp4", "video/quicktime": "mov"]
+        let allowed = ["image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "video/mp4": "mp4", "video/quicktime": "mov"]
         guard file.isFileURL, let ext = allowed[mime], (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ $0 > 0 }) == true else { throw WordPressConnectionError.response }
         var req = try request(discovery.endpoint("wp/v2/media"), credential: credential)
         req.httpMethod = "POST"

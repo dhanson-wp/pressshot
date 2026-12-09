@@ -893,3 +893,5 @@
 "Copy Claude Code Command" = "کپی فرمان Claude Code";
 "AI notes could not be written." = "یادداشت‌های هوش مصنوعی نوشته نشد.";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "هنوز یادداشت هوش مصنوعی وجود ندارد. یادداشت‌های هوش مصنوعی را در نوار ابزار ضبط روشن کنید و سپس ضبط کنید.";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";
