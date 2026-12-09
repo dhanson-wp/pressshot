@@ -893,3 +893,5 @@
 "Copy Claude Code Command" = "Kopyahin ang Command ng Claude Code";
 "AI notes could not be written." = "Hindi maisulat ang mga AI note.";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "Wala pang mga AI note. I-on ang Mga AI Note sa toolbar ng pag-record, pagkatapos ay mag-record.";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

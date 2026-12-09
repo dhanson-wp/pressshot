@@ -891,3 +891,5 @@
 "Copy Claude Code Command" = "Kopírovať príkaz pre Claude Code";
 "AI notes could not be written." = "Poznámky pre AI sa nepodarilo zapísať.";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "Zatiaľ žiadne poznámky pre AI. Zapnite Poznámky pre AI na paneli nahrávania a potom nahrávajte.";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

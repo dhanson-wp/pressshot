@@ -138,19 +138,15 @@ final class WordPressDestinationsStore {
         let credential = try credentials.read(destination.id)
         return try await deliver(file: file, mime: mime, destination: destination, credential: credential)
     }
-    func uploadImage(provider: String, image: NSImage, completion: @escaping PressShotDeliveryCenter.Completion) {
+    func uploadImage(provider: String, file: URL, completion: @escaping PressShotDeliveryCenter.Completion) {
         guard let destination = destination(provider: provider),
-              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
+              let format = ImageEncoder.Format(fileExtension: file.pathExtension), format.uploadFormat == format else {
             completion(.failure(WordPressConnectionError.response)); return
         }
         Task {
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("pressshot_upload_" + UUID().uuidString + ".png")
-            defer { try? FileManager.default.removeItem(at: file) }
             do {
                 let credential = try credentials.read(destination.id)
-                try data.write(to: file, options: .atomic)
-                completion(.success(try await deliver(file: file, mime: "image/png", destination: destination, credential: credential)))
+                completion(.success(try await deliver(file: file, mime: format.mimeType, destination: destination, credential: credential)))
             } catch { completion(.failure(error)) }
         }
     }

@@ -140,15 +140,16 @@ final class WPComClient {
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
     func uploadImage(file: URL, siteID: Int, token: String) async throws -> WPComUploadResult {
-        guard siteID > 0, file.isFileURL, file.pathExtension.lowercased() == "png" else { throw WPComError.invalidResponse }
+        guard siteID > 0, file.isFileURL, let format = ImageEncoder.Format(fileExtension: file.pathExtension), format.uploadFormat == format,
+              (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ $0 > 0 }) == true else { throw WPComError.invalidResponse }
         let boundary = "PressShot-" + UUID().uuidString
         // Random per-upload name, matching the direct-site and recording paths, so file URLs can't be guessed.
-        let filename = "PressShot-\(UUID().uuidString).png"
+        let filename = "PressShot-\(UUID().uuidString).\(format.fileExtension)"
         let body = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".multipart")
         defer { try? FileManager.default.removeItem(at: body) }
         try await Task.detached {
             try MultipartBodyWriter.write(to: body) { append in
-                try append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: image/png\r\n\r\n".utf8))
+                try append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: \(format.mimeType)\r\n\r\n".utf8))
                 try UploadPayload.file(file).forEachChunk(append)
                 try append(Data("\r\n--\(boundary)--\r\n".utf8))
             }

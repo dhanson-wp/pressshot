@@ -891,3 +891,5 @@
 "Copy Claude Code Command" = "Claude Code parancs másolása";
 "AI notes could not be written." = "Az AI-jegyzeteket nem sikerült megírni.";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "Még nincsenek AI-jegyzetek. Kapcsold be az AI-jegyzeteket a felvételi eszköztáron, majd készíts felvételt.";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

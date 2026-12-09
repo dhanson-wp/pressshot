@@ -891,3 +891,5 @@
 "Copy Claude Code Command" = "Claude Codeコマンドをコピー";
 "AI notes could not be written." = "AIノートを書き出せませんでした。";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "AIノートはまだありません。録画ツールバーでAIノートをオンにしてから録画してください。";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

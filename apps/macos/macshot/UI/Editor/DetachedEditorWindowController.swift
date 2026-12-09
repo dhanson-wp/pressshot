@@ -623,9 +623,9 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
 
     func overlayViewDidRequestShare(anchorView: NSView?) {
         if CommandLine.arguments.contains("--pressshot-preview") { return }
-        guard let save = captureHistorySave(), let imageData = ImageEncoder.encode(save.image) else { return }
-        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
-        try? imageData.write(to: tempURL)
+        guard let save = captureHistorySave(), let encoded = ImageEncoder.encodeFile(save.image) else { return }
+        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename(fileExtension: encoded.fileExtension))
+        try? encoded.data.write(to: tempURL)
 
         let picker = NSSharingServicePicker(items: [tempURL])
         if let anchor = anchorView {

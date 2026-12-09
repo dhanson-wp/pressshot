@@ -106,6 +106,10 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var openEditorAfterSelectionCheckbox: NSButton!
     private var closeEditorAfterCopyCheckbox: NSButton!
     private var imageFormatPopup: NSPopUpButton!
+    private var uploadFormatNote: NSTextField!
+    /// The indented row holding `uploadFormatNote`; hidden with it so no empty row adds spacing.
+    private var uploadFormatNoteRow: NSView!
+    private var imageFormatRow: NSView!
     private var clipboardFormatCheckbox: NSButton!
     private var qualitySlider: NSSlider!
     private var qualityLabel: NSTextField!
@@ -917,8 +921,18 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         imageFormatPopup.target = self
         imageFormatPopup.action = #selector(imageFormatChanged(_:))
 
-        stack.addArrangedSubview(labeledRow(L("Image format:"), controls: [imageFormatPopup]))
-        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+        imageFormatRow = labeledRow(L("Image format:"), controls: [imageFormatPopup])
+        stack.addArrangedSubview(imageFormatRow)
+        // 6 pt while the note is hidden, as before it existed; 2 pt above the note when shown.
+        stack.setCustomSpacing(6, after: imageFormatRow)
+
+        uploadFormatNote = NSTextField(labelWithString: "")
+        uploadFormatNote.font = NSFont.systemFont(ofSize: 10)
+        uploadFormatNote.textColor = .tertiaryLabelColor
+        uploadFormatNoteRow = indented(uploadFormatNote)
+        uploadFormatNoteRow.isHidden = true
+        stack.addArrangedSubview(uploadFormatNoteRow)
+        stack.setCustomSpacing(6, after: uploadFormatNoteRow)
 
         clipboardFormatCheckbox = NSButton(checkboxWithTitle: L("Also copy to the clipboard in this format"),
                                            target: self, action: #selector(clipboardFormatChanged(_:)))
@@ -959,7 +973,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
 
         // Downscale Retina
-        downscaleRetinaCheckbox = NSButton(checkboxWithTitle: L("Save at standard resolution (1x)"), target: self, action: #selector(downscaleRetinaChanged(_:)))
+        downscaleRetinaCheckbox = NSButton(checkboxWithTitle: L("Save and upload at standard resolution (1x)"), target: self, action: #selector(downscaleRetinaChanged(_:)))
         stack.addArrangedSubview(indented(downscaleRetinaCheckbox))
         stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
 
@@ -2810,7 +2824,14 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
     private func updateQualityVisibility() {
         let raw = imageFormatPopup.selectedItem?.representedObject as? String
-        let hasQuality = raw.flatMap(ImageEncoder.Format.init(rawValue:))?.hasQuality ?? false
+        let format = raw.flatMap(ImageEncoder.Format.init(rawValue:))
+        let hasQuality = format?.hasQuality ?? false
+        let showsNote = format.map { $0.uploadFormat != $0 } ?? false
+        if let format, showsNote {
+            uploadFormatNote.stringValue = String(format: L("Uploads use WebP, since websites can't show %@"), format.displayName)
+        }
+        uploadFormatNoteRow.isHidden = !showsNote
+        (imageFormatRow.superview as? NSStackView)?.setCustomSpacing(showsNote ? 2 : 6, after: imageFormatRow)
         qualitySlider.isEnabled = hasQuality
         qualityLabel.textColor = hasQuality ? .labelColor : .tertiaryLabelColor
         qualityRowLabel.textColor = hasQuality ? .labelColor : .tertiaryLabelColor

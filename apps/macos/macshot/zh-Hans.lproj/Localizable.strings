@@ -893,3 +893,5 @@
 "Copy Claude Code Command" = "拷贝 Claude Code 命令";
 "AI notes could not be written." = "无法写入 AI 笔记。";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "还没有 AI 笔记。请在录制工具栏中打开 AI 笔记，然后录制。";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

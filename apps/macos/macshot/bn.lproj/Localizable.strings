@@ -893,3 +893,5 @@
 "Copy Claude Code Command" = "Claude Code কমান্ড কপি করুন";
 "AI notes could not be written." = "AI নোট লেখা যায়নি।";
 "No AI notes yet. Turn on AI Notes in the recording toolbar, then record." = "এখনও কোনো AI নোট নেই। রেকর্ডিং টুলবারে AI নোট চালু করুন, তারপর রেকর্ড করুন।";
+"Save and upload at standard resolution (1x)" = "Save and upload at standard resolution (1x)";
+"Uploads use WebP, since websites can't show %@" = "Uploads use WebP, since websites can't show %@";

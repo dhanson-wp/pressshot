@@ -40,6 +40,42 @@ enum ImageEncoder {
             }
         }
 
+        /// Parses a file extension (`jpg` and `jpeg` both mean JPEG).
+        nonisolated init?(fileExtension: String) {
+            switch fileExtension.lowercased() {
+            case "png": self = .png
+            case "jpg", "jpeg": self = .jpeg
+            case "webp": self = .webp
+            case "heic": self = .heic
+            case "avif": self = .avif
+            default: return nil
+            }
+        }
+
+        nonisolated var mimeType: String {
+            switch self {
+            case .png: return "image/png"
+            case .jpeg: return "image/jpeg"
+            case .heic: return "image/heic"
+            case .webp: return "image/webp"
+            case .avif: return "image/avif"
+            }
+        }
+
+        /// Hosts only take PNG, JPEG and WebP; HEIC and AVIF upload as WebP.
+        nonisolated var uploadFormat: Format {
+            switch self {
+            case .heic, .avif: return .webp
+            case .png, .jpeg, .webp: return self
+            }
+        }
+
+        /// WebP can't exceed 16,383 px on a side; larger output uses JPEG at the same quality.
+        nonisolated func fitting(width: Int, height: Int) -> Format {
+            guard self == .webp, width > ImageEncoder.webPMaximumDimension || height > ImageEncoder.webPMaximumDimension else { return self }
+            return .jpeg
+        }
+
         nonisolated var displayName: String {
             switch self {
             case .png: return "PNG"
@@ -51,13 +87,15 @@ enum ImageEncoder {
         }
     }
 
+    nonisolated static let defaultFormat: Format = .webp
+
     static var format: Format {
         if let raw = UserDefaults.standard.string(forKey: "imageFormat"),
            let fmt = Format(rawValue: raw),
            isFormatAvailable(fmt) {
             return fmt
         }
-        return .png
+        return defaultFormat
     }
 
     /// Lossy quality 0.0–1.0 (used for JPEG, HEIC, WebP, and AVIF)
@@ -70,7 +108,7 @@ enum ImageEncoder {
 
     /// Whether to downscale Retina (2x) screenshots to standard (1x) resolution.
     static var downscaleRetina: Bool {
-        UserDefaults.standard.bool(forKey: "downscaleRetina")
+        UserDefaults.standard.object(forKey: "downscaleRetina") as? Bool ?? true
     }
 
     static var fileExtension: String { format.fileExtension }
@@ -102,22 +140,54 @@ enum ImageEncoder {
         let quality: CGFloat
         let downscaleRetina: Bool
 
+        /// `format` is the requested format; the stored one can be JPEG when
+        /// WebP can't hold the output size, so extension, MIME type and bytes agree.
+        nonisolated private init(image: HistoryImageSnapshot.Image, format: Format, quality: CGFloat, downscaleRetina: Bool) {
+            self.image = image
+            let size = Self.outputSize(of: image, downscaleRetina: downscaleRetina)
+            self.format = format.fitting(width: size.width, height: size.height)
+            self.quality = quality
+            self.downscaleRetina = downscaleRetina
+        }
+
+        /// Same pixels, quality and resolution choice, in a format upload hosts accept.
+        nonisolated func forUpload() -> PreparedImage {
+            PreparedImage(image: image, format: format.uploadFormat, quality: quality, downscaleRetina: downscaleRetina)
+        }
+
         @MainActor init(_ source: NSImage) throws {
-            image = try HistoryImageSnapshot.Image(source)
-            format = ImageEncoder.format
-            quality = ImageEncoder.quality
-            downscaleRetina = ImageEncoder.downscaleRetina
+            self.init(image: try HistoryImageSnapshot.Image(source), format: ImageEncoder.format,
+                      quality: ImageEncoder.quality, downscaleRetina: ImageEncoder.downscaleRetina)
+        }
+
+        /// Pixel size `pixelsForEncoding()` produces: halved to the point size
+        /// for Retina captures when 1x is on, otherwise the captured pixels.
+        nonisolated private static func outputSize(of image: HistoryImageSnapshot.Image, downscaleRetina: Bool) -> (width: Int, height: Int) {
+            let pixels = image.pixels
+            guard downscaleRetina, Double(pixels.width) > image.pointSize.width,
+                  Double(pixels.height) > image.pointSize.height else { return (pixels.width, pixels.height) }
+            // Clamp before converting to Int; malformed point sizes must not
+            // trap, overflow a row stride or allocate an enormous bitmap.
+            return (max(1, Int(min(Double(pixels.width), image.pointSize.width))),
+                    max(1, Int(min(Double(pixels.height), image.pointSize.height))))
         }
 
         nonisolated func pixelsForEncoding() throws -> CGImage {
             let pixels = image.pixels
-            guard downscaleRetina, Double(pixels.width) > image.pointSize.width,
-                  Double(pixels.height) > image.pointSize.height else { return pixels }
-            // Clamp before converting to Int; malformed point sizes must not
-            // trap, overflow a row stride or allocate an enormous bitmap.
-            let width = max(1, Int(min(Double(pixels.width), image.pointSize.width)))
-            let height = max(1, Int(min(Double(pixels.height), image.pointSize.height)))
-            return try HistoryImageSnapshot.Image.render(pixels, width: width, height: height)
+            let size = Self.outputSize(of: image, downscaleRetina: downscaleRetina)
+            guard size.width != pixels.width || size.height != pixels.height else { return pixels }
+            return try HistoryImageSnapshot.Image.render(pixels, width: size.width, height: size.height)
+        }
+
+        /// Encodes into a private temp file (`pressshot_upload_<UUID>.<ext>`, 0o600) for the caller to delete.
+        nonisolated func writeTemporaryUploadFile() throws -> URL {
+            guard let data = encode() else { throw CocoaError(.fileWriteUnknown) }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("pressshot_upload_" + UUID().uuidString + "." + format.fileExtension)
+            do {
+                try data.write(to: file, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            } catch { try? FileManager.default.removeItem(at: file); throw error }
+            return file
         }
 
         nonisolated func encode() -> Data? {
@@ -138,6 +208,14 @@ enum ImageEncoder {
 
     static func encode(_ image: NSImage) -> Data? {
         (try? PreparedImage(image))?.encode()
+    }
+
+    /// Encodes with the current settings and returns the extension that
+    /// matches the bytes, which can differ from `fileExtension` (WebP too
+    /// large for the format is written as JPEG).
+    static func encodeFile(_ image: NSImage) -> (data: Data, fileExtension: String)? {
+        guard let prepared = try? PreparedImage(image), let data = prepared.encode() else { return nil }
+        return (data, prepared.format.fileExtension)
     }
 
     /// Encode WebP via Swift-WebP (libwebp).
