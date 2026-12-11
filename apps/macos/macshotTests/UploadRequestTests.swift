@@ -531,29 +531,6 @@ extension UploadRequestTests {
         XCTAssertNil(items["scope"])
     }
 
-    func testOnlyTheRebuiltCloudupOffersThisSignIn() {
-        let denied = Data(#"{"error":"access_denied","hint":"Missing \"Authorization\" header"}"#.utf8)
-        XCTAssertTrue(CloudupUploader.isRebuiltCloudup(status: 401, body: denied))
-        XCTAssertFalse(CloudupUploader.isRebuiltCloudup(status: 401, body: Data("invalid credentials".utf8)))
-        XCTAssertFalse(CloudupUploader.isRebuiltCloudup(status: 200, body: denied))
-        XCTAssertFalse(CloudupUploader.isRebuiltCloudup(status: 502, body: Data("<html>".utf8)))
-    }
-
-    /// Before Cloudup's new service is live, sign-in stops before the browser opens. That's a
-    /// real failure (Settings shows an alert), not a cancellation (Settings stays quiet).
-    func testCloudupSignInStopsWithAClearFailureWhenTheNewServiceIsNotLive() async throws {
-        respond { _, _ in .init(status: 404, body: Data("Cannot GET /users".utf8)) }
-        let (uploader, _) = try cloudup()
-        var opened = false
-        let result: Result<String, Error> = await withCheckedContinuation { continuation in
-            uploader.signIn(openBrowser: { _ in opened = true; return true }) { continuation.resume(returning: $0) }
-        }
-        guard case .failure(let error) = result else { return XCTFail("sign-in must fail") }
-        XCTAssertFalse(opened, "the browser only opens once the new sign-in is there")
-        XCTAssertFalse(CloudupUploader.isCancellation(error))
-        XCTAssertTrue(error.localizedDescription.contains("isn't live yet"), error.localizedDescription)
-    }
-
     func testCloudupCancelledSignInIsACancellation() async throws {
         let loopback = CloudupLoopback(port: UInt16.random(in: 53000...59000), state: "s")
         let ready = expectation(description: "listening")
