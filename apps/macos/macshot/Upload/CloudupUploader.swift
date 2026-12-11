@@ -7,7 +7,7 @@ import Security
 /// Cloudup uploads. Each upload is its own stream, so a link never leads to other captures.
 /// Links are unlisted: anyone with the link can open it, and nobody can find it otherwise.
 ///
-/// This is the rebuilt Cloudup's API: sign in through the browser (OAuth authorization code
+/// Cloudup's API: sign in through the browser (OAuth authorization code
 /// with PKCE and a loopback redirect; PressShot is a public client, so there is no secret), then
 /// POST /items without a stream (Cloudup makes the item its own stream and answers with a
 /// presigned storage address), PUT the file there, and PATCH the item complete.
@@ -104,7 +104,7 @@ final class CloudupUploader {
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await requireRebuiltCloudup(configuration)
+                try await requireReachable(configuration)
                 try checkAccount(generation)
                 let listener = CloudupLoopback(port: Configuration.callbackPort, state: state)
                 loopback = listener
@@ -173,19 +173,14 @@ final class CloudupUploader {
             .replacingOccurrences(of: "=", with: "")
     }
 
-    /// The rebuilt Cloudup answers an unauthenticated request with an OAuth error object. The
-    /// service it replaces doesn't, and has no sign-in server for this flow, so say so up front
-    /// instead of opening a browser page that can't work.
-    private func requireRebuiltCloudup(_ configuration: Configuration) async throws {
-        var request = URLRequest(url: configuration.api.appendingPathComponent("users"))
+    /// Without a connection the browser would only show its own error page, so say so up front.
+    /// Any answer from Cloudup will do: signed out, the API answers 401.
+    private func requireReachable(_ configuration: Configuration) async throws {
+        var request = URLRequest(url: configuration.api.appendingPathComponent("users/me"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 20
-        let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(for: request) } catch is URLError {
+        do { _ = try await session.data(for: request) } catch is URLError {
             throw Self.error("PressShot couldn't reach Cloudup. Check your internet connection and try again.")
-        }
-        guard Self.isRebuiltCloudup(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data) else {
-            throw Self.error("Cloudup's new sign-in isn't live yet, so PressShot can't connect. Try again later.")
         }
     }
 
@@ -197,11 +192,6 @@ final class CloudupUploader {
         #else
         return false
         #endif
-    }
-
-    static func isRebuiltCloudup(status: Int, body: Data) -> Bool {
-        guard status == 401, let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return false }
-        return json["error"] as? String == "access_denied"
     }
 
     private func fetchUsername(_ configuration: Configuration, accessToken: String) async throws -> String {
