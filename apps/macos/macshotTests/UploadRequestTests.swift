@@ -356,7 +356,7 @@ final class UploadRequestTests: XCTestCase {
 extension UploadRequestTests {
     private static let cloudupConfiguration = CloudupUploader.Configuration(
         api: URL(string: "https://api.cloudup.example")!, auth: URL(string: "https://auth.cloudup.example")!,
-        clientID: "pressshot", clientSecret: "fixture secret+&=")
+        clientID: "pressshot")
 
     private func cloudup(expired: Bool = false) throws -> (CloudupUploader, URL) {
         let tokens = directory.appendingPathComponent("cloudup-tokens.json")
@@ -378,7 +378,7 @@ extension UploadRequestTests {
         (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
     }
 
-    func testCloudupCreatesAStreamPutsTheFileThenCompletesTheItem() async throws {
+    func testCloudupCreatesTheItemPutsTheFileThenCompletesIt() async throws {
         let data = Data("owned cloudup bytes".utf8)
         let lock = NSLock()
         var calls: [String] = []
@@ -386,17 +386,16 @@ extension UploadRequestTests {
             let call = "\(request.httpMethod ?? "") \(request.url!.absoluteString)"
             lock.lock(); calls.append(call); lock.unlock()
             switch call {
-            case "POST https://api.cloudup.example/streams":
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-access")
-                XCTAssertEqual(Self.fields(body)["title"] as? String, "clip one")
-                return Self.json(["id": "cStream"], status: 201)
             case "POST https://api.cloudup.example/items":
+                // No stream_id: Cloudup makes the item its own stream, named by the title.
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-access")
                 let sent = Self.fields(body)
                 XCTAssertEqual(sent["filename"] as? String, "clip one.mp4")
-                XCTAssertEqual(sent["stream_id"] as? String, "cStream")
+                XCTAssertNil(sent["stream_id"])
+                XCTAssertEqual(sent["title"] as? String, "clip one")
                 XCTAssertEqual(sent["mime"] as? String, "video/mp4")
                 XCTAssertEqual(sent["size"] as? Int, data.count)
-                return Self.json(["id": "iItem", "url": "https://cloudup.example/iItem",
+                return Self.json(["id": "iItem", "stream_id": "cStream", "url": "https://cloudup.example/iItem",
                                   "s3_url": "https://storage.example/bucket/key.mp4?X-Amz-Signature=abc"])
             case "PUT https://storage.example/bucket/key.mp4?X-Amz-Signature=abc":
                 // The presigned address carries its own authorization, and storage refuses
@@ -417,29 +416,28 @@ extension UploadRequestTests {
         let link = try await upload(try cloudup().0, .data(data))
         XCTAssertEqual(link, "https://cloudup.example/iItem")
         lock.lock(); let made = calls; lock.unlock()
-        XCTAssertEqual(made.map { $0.components(separatedBy: " ").first }, ["POST", "POST", "PUT", "PATCH"])
+        XCTAssertEqual(made.map { $0.components(separatedBy: " ").first }, ["POST", "PUT", "PATCH"])
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
     func testCloudupRenewsARefusedTokenOnceAndKeepsTheReplacementRefreshToken() async throws {
         let lock = NSLock()
-        var streamAttempts = 0
+        var itemAttempts = 0
         var renewals = 0
         respond { request, body in
             switch "\(request.httpMethod ?? "") \(request.url!.absoluteString)" {
-            case "POST https://api.cloudup.example/streams":
-                lock.lock(); streamAttempts += 1; let attempt = streamAttempts; lock.unlock()
+            case "POST https://api.cloudup.example/items":
+                lock.lock(); itemAttempts += 1; let attempt = itemAttempts; lock.unlock()
                 if attempt == 1 { return Self.json(["error": "access_denied"], status: 401) }
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer renewed-access")
-                return Self.json(["id": "cStream"])
+                return Self.json(["id": "iItem", "stream_id": "cStream", "url": "https://cloudup.example/iItem", "s3_url": "https://storage.example/k"])
             case "POST https://auth.cloudup.example/oauth/token":
                 lock.lock(); renewals += 1; lock.unlock()
-                // Reserved characters in the stored token and the secret must survive form encoding.
+                // Reserved characters in the stored token must survive form encoding. A public
+                // client sends no secret.
                 XCTAssertEqual(String(decoding: body, as: UTF8.self),
-                               "client_id=pressshot&client_secret=fixture%20secret%2B%26%3D&grant_type=refresh_token&refresh_token=refresh%2Ba%26b%3Dc")
+                               "client_id=pressshot&grant_type=refresh_token&refresh_token=refresh%2Ba%26b%3Dc")
                 return Self.json(["access_token": "renewed-access", "refresh_token": "replacement-refresh", "expires_in": 21600])
-            case "POST https://api.cloudup.example/items":
-                return Self.json(["id": "iItem", "url": "https://cloudup.example/iItem", "s3_url": "https://storage.example/k"])
             case "PUT https://storage.example/k": return .init(status: 200, body: Data())
             case "PATCH https://api.cloudup.example/items/iItem": return Self.json(["url": "https://cloudup.example/iItem"])
             default: return .init(status: 500, body: Data())
@@ -447,7 +445,7 @@ extension UploadRequestTests {
         }
         let (uploader, tokens) = try cloudup()
         _ = try await upload(uploader, .data(Data("x".utf8)))
-        lock.lock(); let (attempts, renewed) = (streamAttempts, renewals); lock.unlock()
+        lock.lock(); let (attempts, renewed) = (itemAttempts, renewals); lock.unlock()
         XCTAssertEqual(attempts, 2)
         XCTAssertEqual(renewed, 1)
         // Cloudup replaces the refresh token on each use; losing the new one signs the account out.
@@ -465,10 +463,9 @@ extension UploadRequestTests {
             lock.lock(); calls.append(call); lock.unlock()
             switch call {
             case "POST /oauth/token": return Self.json(["access_token": "renewed-access", "expires_in": 21600])
-            case "POST /streams":
+            case "POST /items":
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer renewed-access")
-                return Self.json(["id": "cStream"])
-            case "POST /items": return Self.json(["id": "iItem", "s3_url": "https://storage.example/k"])
+                return Self.json(["id": "iItem", "stream_id": "cStream", "s3_url": "https://storage.example/k"])
             case "PUT /k": return .init(status: 200, body: Data())
             default: return Self.json(["url": "https://cloudup.example/iItem"])
             }
@@ -490,8 +487,7 @@ extension UploadRequestTests {
             let call = "\(request.httpMethod ?? "") \(request.url!.path)"
             lock.lock(); calls.append(call); lock.unlock()
             switch call {
-            case "POST /streams": return Self.json(["id": "cStream"])
-            case "POST /items": return Self.json(["id": "iItem", "s3_url": "https://storage.example/k"])
+            case "POST /items": return Self.json(["id": "iItem", "stream_id": "cStream", "s3_url": "https://storage.example/k"])
             case "PUT /k": return .init(status: 403, body: Data("<Error><Code>AccessDenied</Code></Error>".utf8))
             default: return Self.json([:])
             }
@@ -504,7 +500,7 @@ extension UploadRequestTests {
             XCTAssertFalse(error.localizedDescription.contains("<Error>"), "storage's XML is not shown to people")
         }
         lock.lock(); let made = calls; lock.unlock()
-        XCTAssertEqual(made, ["POST /streams", "POST /items", "PUT /k", "DELETE /streams/cStream"])
+        XCTAssertEqual(made, ["POST /items", "PUT /k", "DELETE /streams/cStream"])
         XCTAssertFalse(made.contains("PATCH /items/iItem"), "an item whose file never arrived is not completed")
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
@@ -533,29 +529,6 @@ extension UploadRequestTests {
         XCTAssertEqual(items["code_challenge_method"], "S256")
         XCTAssertEqual(items["state"], "s t")
         XCTAssertNil(items["scope"])
-    }
-
-    func testOnlyTheRebuiltCloudupOffersThisSignIn() {
-        let denied = Data(#"{"error":"access_denied","hint":"Missing \"Authorization\" header"}"#.utf8)
-        XCTAssertTrue(CloudupUploader.isRebuiltCloudup(status: 401, body: denied))
-        XCTAssertFalse(CloudupUploader.isRebuiltCloudup(status: 401, body: Data("invalid credentials".utf8)))
-        XCTAssertFalse(CloudupUploader.isRebuiltCloudup(status: 200, body: denied))
-        XCTAssertFalse(CloudupUploader.isRebuiltCloudup(status: 502, body: Data("<html>".utf8)))
-    }
-
-    /// Before Cloudup's new service is live, sign-in stops before the browser opens. That's a
-    /// real failure (Settings shows an alert), not a cancellation (Settings stays quiet).
-    func testCloudupSignInStopsWithAClearFailureWhenTheNewServiceIsNotLive() async throws {
-        respond { _, _ in .init(status: 404, body: Data("Cannot GET /users".utf8)) }
-        let (uploader, _) = try cloudup()
-        var opened = false
-        let result: Result<String, Error> = await withCheckedContinuation { continuation in
-            uploader.signIn(openBrowser: { _ in opened = true; return true }) { continuation.resume(returning: $0) }
-        }
-        guard case .failure(let error) = result else { return XCTFail("sign-in must fail") }
-        XCTAssertFalse(opened, "the browser only opens once the new sign-in is there")
-        XCTAssertFalse(CloudupUploader.isCancellation(error))
-        XCTAssertTrue(error.localizedDescription.contains("isn't live yet"), error.localizedDescription)
     }
 
     func testCloudupCancelledSignInIsACancellation() async throws {
