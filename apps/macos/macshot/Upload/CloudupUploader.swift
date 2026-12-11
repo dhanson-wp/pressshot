@@ -8,7 +8,8 @@ import Security
 /// Links are unlisted: anyone with the link can open it, and nobody can find it otherwise.
 ///
 /// This is the rebuilt Cloudup's API: sign in through the browser (OAuth authorization code
-/// with PKCE and a loopback redirect), then POST /streams, POST /items (which answers with a
+/// with PKCE and a loopback redirect; PressShot is a public client, so there is no secret), then
+/// POST /items without a stream (Cloudup makes the item its own stream and answers with a
 /// presigned storage address), PUT the file there, and PATCH the item complete.
 final class CloudupUploader {
     static let shared = CloudupUploader()
@@ -20,15 +21,17 @@ final class CloudupUploader {
         var api: URL
         var auth: URL
         var clientID: String
-        var clientSecret: String
+
+        /// The app Cloudup has registered for PressShot.
+        static let defaultClientID = "pressshot"
 
         /// Cloudup registers this address for the PressShot app, so it can't change here alone.
         /// Cloudup matches the host and path; the port is ours to listen on.
         static let redirectURI = "http://127.0.0.1:52634/callback"
         static let callbackPort: UInt16 = 52634
 
-        /// The build's Cloudup app, or nil when it has none. In Debug builds, `PRESSSHOT_CLOUDUP_*`
-        /// environment variables point a development run at another Cloudup server and its own app.
+        /// The build's Cloudup app. In Debug builds, `PRESSSHOT_CLOUDUP_*` environment variables
+        /// point a development run at another Cloudup server and its own app.
         /// Release builds ignore them, so nothing outside the app can redirect sign-in or uploads.
         static var bundled: Configuration? {
             #if DEBUG
@@ -40,12 +43,11 @@ final class CloudupUploader {
                 let text = environment[variable] ?? Bundle.main.object(forInfoDictionaryKey: infoKey) as? String ?? ""
                 return text.trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            let clientID = value("PRESSSHOT_CLOUDUP_CLIENT_ID", "PressShotCloudupClientID")
-            let clientSecret = value("PRESSSHOT_CLOUDUP_CLIENT_SECRET", "PressShotCloudupClientSecret")
-            guard !clientID.isEmpty, !clientSecret.isEmpty else { return nil }
+            let configured = value("PRESSSHOT_CLOUDUP_CLIENT_ID", "PressShotCloudupClientID")
+            let clientID = configured.isEmpty ? defaultClientID : configured
             let api = URL(string: environment["PRESSSHOT_CLOUDUP_API"] ?? "") ?? URL(string: "https://api.cloudup.com")!
             let auth = URL(string: environment["PRESSSHOT_CLOUDUP_AUTH"] ?? "") ?? Self.authServer(for: api)
-            return Configuration(api: api, auth: auth, clientID: clientID, clientSecret: clientSecret)
+            return Configuration(api: api, auth: auth, clientID: clientID)
         }
 
         /// api.cloudup.com signs in at auth.cloudup.com: the sign-in server is the API host's
@@ -203,11 +205,11 @@ final class CloudupUploader {
     }
 
     private func fetchUsername(_ configuration: Configuration, accessToken: String) async throws -> String {
-        var request = URLRequest(url: configuration.api.appendingPathComponent("users"))
+        var request = URLRequest(url: configuration.api.appendingPathComponent("users/me"))
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let json = try await jsonResponse(request)
-        return json["username"] as? String ?? json["name"] as? String ?? json["email"] as? String ?? "Cloudup"
+        return json["username"] as? String ?? json["name"] as? String ?? "Cloudup"
     }
 
     // MARK: - Upload
@@ -253,12 +255,12 @@ final class CloudupUploader {
     private func uploadFile(_ configuration: Configuration, body: PreparedUploadBody, filename: String, mimeType: String,
                             generation: UUID, progress: (@MainActor @Sendable (Double) -> Void)?) async throws -> String {
         let title = (filename as NSString).deletingPathExtension
-        let stream = try await api(configuration, "POST", "streams", ["title": title], generation: generation)
-        guard let streamID = stream["id"] as? String, !streamID.isEmpty else { throw Self.error("Cloudup created a stream without an ID") }
+        // Without a stream_id Cloudup makes a stream for the item, named after it.
+        let item = try await api(configuration, "POST", "items", [
+            "filename": filename, "mime": mimeType, "size": body.byteCount, "title": title,
+        ], generation: generation)
+        guard let streamID = item["stream_id"] as? String, !streamID.isEmpty else { throw Self.error("Cloudup created an item without a stream") }
         do {
-            let item = try await api(configuration, "POST", "items", [
-                "filename": filename, "mime": mimeType, "size": body.byteCount, "stream_id": streamID, "title": title,
-            ], generation: generation)
             guard let itemID = item["id"] as? String, !itemID.isEmpty,
                   let storage = (item["s3_url"] as? String).flatMap(URL.init(string:)), Self.allowsStorage(storage) else {
                 throw Self.error("Cloudup didn't say where to upload the file")
@@ -332,9 +334,9 @@ final class CloudupUploader {
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // A public client: the PKCE verifier or the refresh token proves it, not a secret.
         var fields = values
         fields["client_id"] = configuration.clientID
-        fields["client_secret"] = configuration.clientSecret
         request.httpBody = UploadTransport.formBody(fields)
         return request
     }
@@ -405,7 +407,7 @@ final class CloudupUploader {
     private static func parseResponse(_ data: Data, response: HTTPURLResponse) throws -> [String: Any] {
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard (200...299).contains(response.statusCode) else {
-            let message = json?["error_description"] as? String ?? json?["message"] as? String ?? json?["error"] as? String ?? "Invalid server response"
+            let message = json?["message"] as? String ?? json?["error_description"] as? String ?? json?["error"] as? String ?? "Invalid server response"
             throw error("\(message) (HTTP \(response.statusCode))")
         }
         return json ?? [:]
