@@ -401,7 +401,7 @@
 				);
 				MARKETING_VERSION = 1.0.8;
 				PRESSSHOT_AUTH_SERVICE_URL = "https://pressshot-auth.space.fast";
-				PRESSSHOT_CLOUDUP_CLIENT_ID = pressshot;
+				PRESSSHOT_CLOUDUP_CLIENT_ID = PressShot;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
@@ -441,7 +441,7 @@
 				);
 				MARKETING_VERSION = 1.0.8;
 				PRESSSHOT_AUTH_SERVICE_URL = "https://pressshot-auth.space.fast";
-				PRESSSHOT_CLOUDUP_CLIENT_ID = pressshot;
+				PRESSSHOT_CLOUDUP_CLIENT_ID = PressShot;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
