@@ -356,7 +356,7 @@ final class UploadRequestTests: XCTestCase {
 extension UploadRequestTests {
     private static let cloudupConfiguration = CloudupUploader.Configuration(
         api: URL(string: "https://api.cloudup.example")!, auth: URL(string: "https://auth.cloudup.example")!,
-        clientID: "pressshot")
+        clientID: "PressShot")
 
     private func cloudup(expired: Bool = false) throws -> (CloudupUploader, URL) {
         let tokens = directory.appendingPathComponent("cloudup-tokens.json")
@@ -436,7 +436,7 @@ extension UploadRequestTests {
                 // Reserved characters in the stored token must survive form encoding. A public
                 // client sends no secret.
                 XCTAssertEqual(String(decoding: body, as: UTF8.self),
-                               "client_id=pressshot&grant_type=refresh_token&refresh_token=refresh%2Ba%26b%3Dc")
+                               "client_id=PressShot&grant_type=refresh_token&refresh_token=refresh%2Ba%26b%3Dc")
                 return Self.json(["access_token": "renewed-access", "refresh_token": "replacement-refresh", "expires_in": 21600])
             case "PUT https://storage.example/k": return .init(status: 200, body: Data())
             case "PATCH https://api.cloudup.example/items/iItem": return Self.json(["url": "https://cloudup.example/iItem"])
@@ -523,7 +523,7 @@ extension UploadRequestTests {
         let items = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         XCTAssertEqual(url.host, "auth.cloudup.example")
         XCTAssertEqual(url.path, "/auth")
-        XCTAssertEqual(items["client_id"], "pressshot")
+        XCTAssertEqual(items["client_id"], "PressShot")
         XCTAssertEqual(items["redirect_uri"], "http://127.0.0.1:52634/callback")
         XCTAssertEqual(items["code_challenge"], "abc")
         XCTAssertEqual(items["code_challenge_method"], "S256")

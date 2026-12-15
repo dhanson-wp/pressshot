@@ -23,7 +23,7 @@ final class CloudupUploader {
         var clientID: String
 
         /// The app Cloudup has registered for PressShot.
-        static let defaultClientID = "pressshot"
+        static let defaultClientID = "PressShot"
 
         /// Cloudup registers this address for the PressShot app, so it can't change here alone.
         /// Cloudup matches the host and path; the port is ours to listen on.
