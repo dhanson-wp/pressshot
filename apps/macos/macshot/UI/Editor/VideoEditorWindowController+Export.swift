@@ -257,6 +257,9 @@ extension VideoEditorWindowController {
         let wordpress = WordPressDestinationsStore.shared.destination(provider: provider)
         let wpcom = WPComDestinationsStore.shared.destination(provider: provider)
         if provider.hasPrefix("wpcom:") && wpcom == nil { showStatus(WPComError.expired.localizedDescription, isError: true); return }
+        if exportSettings.format == .gif, !PressShotRecordingBehavior.uploadsGIF(to: provider) {
+            showStatus("Choose MP4 to upload this recording to " + (wpcom?.title ?? "WordPress.com") + ".", isError: true); return
+        }
         if let wpcom, !wpcom.hasVideoPress { showStatus(WPComError.screenshotOnly.localizedDescription, isError: true); return }
         if provider == "gdrive" && !GoogleDriveUploader.shared.isSignedIn {
             showStatus(L("Sign in to Google Drive in Settings"), isError: true); return
@@ -270,11 +273,6 @@ extension VideoEditorWindowController {
         }
         if provider.hasPrefix("wordpress:") && wordpress == nil && wpcom == nil {
             showStatus(WordPressConnectionError.credentials.localizedDescription, isError: true); return
-        }
-        if wordpress != nil || wpcom != nil {
-            guard exportSettings.format != .gif else {
-                showStatus("Choose MP4 to upload this recording to " + (wordpress?.title ?? wpcom?.title ?? "WordPress") + ".", isError: true); return
-            }
         }
         if provider != "gdrive" && provider != "s3" && !cloudup && wordpress == nil && wpcom == nil {
             showStatus(PressShotDestinations.recordingDestinationsMessage(cloudupAvailable: CloudupUploader.shared.isConfigured), isError: true); return
