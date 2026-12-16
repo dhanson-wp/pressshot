@@ -39,7 +39,7 @@ final class PressShotNativePreview: NSObject {
             controller.status?.button?.setAccessibilityLabel("PressShot synthetic preview")
         }
         controller.status?.menu = PressShotMenu.build(target: controller,
-            screenshot: #selector(openMarkup), markup: #selector(openMarkup), record: #selector(unavailable),
+            tools: [(.screenshot, #selector(openMarkup)), (.markup, #selector(openMarkup)), (.record, #selector(unavailable)), (.gif, #selector(unavailable))],
             recent: #selector(openMarkup), library: #selector(unavailable), destinations: #selector(unavailable),
             settings: #selector(unavailable), quit: #selector(PressShotNativePreview.quit), recentItems: [.init(id: "synthetic", title: "Launch checklist", detail: "Synthetic preview · kept on this Mac", thumbnail: controller.image)],
             primaryTitle: "Team site (preview)", libraryConnected: false)

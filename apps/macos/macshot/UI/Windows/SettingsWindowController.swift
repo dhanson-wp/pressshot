@@ -117,6 +117,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var downscaleRetinaCheckbox: NSButton!
     private var captureMenuOrder: [CaptureMenuItemID] = []
     private var captureMenuOrderRowsStack: NSStackView?
+    private var menuShortcutRowsStack: NSStackView?
+    private var menuShortcutsCountLabel: NSTextField?
     // embedColorProfileCheckbox removed — native color profile is always embedded
     private var localMonitor: Any?
     #if !OFFLINE
@@ -1193,6 +1195,121 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         onHotkeyChanged?()
     }
 
+    // MARK: - Menu bar shortcuts
+
+    private static let menuShortcutsWidth: CGFloat = 420
+
+    private func makeMenuShortcutsView() -> NSView {
+        let box = NSView()
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.wantsLayer = true
+        box.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.5).cgColor
+        box.layer?.cornerRadius = 6
+        box.layer?.borderWidth = 1
+        box.layer?.borderColor = NSColor.separatorColor.cgColor
+        box.widthAnchor.constraint(equalToConstant: Self.menuShortcutsWidth).isActive = true
+
+        let rows = NSStackView()
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.spacing = 0
+        rows.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(rows)
+        menuShortcutRowsStack = rows
+        NSLayoutConstraint.activate([
+            rows.topAnchor.constraint(equalTo: box.topAnchor, constant: 6),
+            rows.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 8),
+            rows.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
+            rows.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -6),
+        ])
+        return box
+    }
+
+    private func rebuildMenuShortcutRows() {
+        guard let rows = menuShortcutRowsStack else { return }
+        rows.arrangedSubviews.forEach {
+            rows.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        let shown = PressShotMenuShortcuts.shown(), hidden = PressShotMenuShortcuts.hidden()
+        let full = shown.count >= PressShotMenuShortcuts.maximum
+
+        func add(_ tool: PressShotMenuTool, index: Int?) {
+            let tag = PressShotMenuTool.allCases.firstIndex(of: tool)!
+            let box = NSButton(checkboxWithTitle: tool.title, target: self, action: #selector(toggleMenuShortcut(_:)))
+            box.tag = tag
+            box.state = index == nil ? .off : .on
+            box.image = NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: nil)
+            box.isEnabled = index == nil ? PressShotMenuShortcuts.canShow(tool) : PressShotMenuShortcuts.canHide(tool)
+            if !box.isEnabled {
+                box.toolTip = index == nil ? "Untick a tool to add this one." : "The menu keeps at least one tool."
+            }
+            box.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+            let shortcut = NSTextField(labelWithString: tool.hotkeySlot.map(HotkeyManager.displayString(for:)) ?? "")
+            shortcut.font = NSFont.systemFont(ofSize: 12)
+            shortcut.textColor = .secondaryLabelColor
+
+            var views: [NSView] = [box, NSView(), shortcut]
+            if let index {
+                let up = captureMenuOrderButton(symbolName: "chevron.up", action: #selector(moveMenuShortcutUp(_:)),
+                                                tag: tag, toolTip: L("Move up"))
+                up.isEnabled = index > 0
+                let down = captureMenuOrderButton(symbolName: "chevron.down", action: #selector(moveMenuShortcutDown(_:)),
+                                                  tag: tag, toolTip: L("Move down"))
+                down.isEnabled = index < shown.count - 1
+                views += [up, down]
+            }
+            let row = NSStackView(views: views)
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 8
+            row.translatesAutoresizingMaskIntoConstraints = false
+            row.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            rows.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        }
+
+        for (index, tool) in shown.enumerated() { add(tool, index: index) }
+        if !hidden.isEmpty {
+            let divider = NSTextField(labelWithString: "In More capture tools")
+            divider.font = NSFont.systemFont(ofSize: 10)
+            divider.textColor = .secondaryLabelColor
+            rows.addArrangedSubview(divider)
+            rows.setCustomSpacing(2, after: divider)
+            hidden.forEach { add($0, index: nil) }
+        }
+        menuShortcutsCountLabel?.stringValue = full
+            ? "\(shown.count) of \(PressShotMenuShortcuts.maximum) shown. Untick one to add another."
+            : "\(shown.count) of \(PressShotMenuShortcuts.maximum) shown in the menu"
+        menuShortcutsCountLabel?.textColor = full ? .systemOrange : .secondaryLabelColor
+    }
+
+    private func menuShortcutsChanged() {
+        rebuildMenuShortcutRows()
+        onHotkeyChanged?()
+    }
+
+    @objc private func toggleMenuShortcut(_ sender: NSButton) {
+        PressShotMenuShortcuts.set(PressShotMenuTool.allCases[sender.tag], shown: sender.state == .on)
+        menuShortcutsChanged()
+    }
+
+    @objc private func moveMenuShortcutUp(_ sender: NSButton) {
+        PressShotMenuShortcuts.move(PressShotMenuTool.allCases[sender.tag], by: -1)
+        menuShortcutsChanged()
+    }
+
+    @objc private func moveMenuShortcutDown(_ sender: NSButton) {
+        PressShotMenuShortcuts.move(PressShotMenuTool.allCases[sender.tag], by: 1)
+        menuShortcutsChanged()
+    }
+
+    @objc private func restoreMenuShortcuts(_ sender: NSButton) {
+        PressShotMenuShortcuts.reset()
+        menuShortcutsChanged()
+    }
+
     // MARK: - Shortcuts Tab
 
     private func makeShortcutsTabView() -> NSView {
@@ -1209,6 +1326,29 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.spacing = 0
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 20, bottom: 16, right: 20)
+
+        // ── Menu bar: which tools sit at the top of the menu ──
+        stack.addArrangedSubview(sectionHeader("Menu bar"))
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+        let menuShortcutsNote = NSTextField(wrappingLabelWithString: "Ticked tools appear at the top of the PressShot menu, in this order. The rest stay under More capture tools.")
+        menuShortcutsNote.font = NSFont.systemFont(ofSize: 10)
+        menuShortcutsNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(menuShortcutsNote)
+        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(makeMenuShortcutsView())
+        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
+        let menuShortcutsCount = NSTextField(labelWithString: "")
+        menuShortcutsCount.font = NSFont.systemFont(ofSize: 11)
+        menuShortcutsCountLabel = menuShortcutsCount
+        let restoreMenuShortcuts = NSButton(title: "Restore defaults", target: self, action: #selector(restoreMenuShortcuts(_:)))
+        restoreMenuShortcuts.bezelStyle = .rounded
+        let menuShortcutsFooter = NSStackView(views: [menuShortcutsCount, NSView(), restoreMenuShortcuts])
+        menuShortcutsFooter.orientation = .horizontal
+        menuShortcutsFooter.alignment = .centerY
+        stack.addArrangedSubview(menuShortcutsFooter)
+        menuShortcutsFooter.widthAnchor.constraint(equalToConstant: Self.menuShortcutsWidth).isActive = true
+        rebuildMenuShortcutRows()
+        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         stack.addArrangedSubview(sectionHeader(L("Keyboard Shortcuts")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
@@ -1419,6 +1559,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             }
             self.hotkeyFields[slot]?.stringValue = HotkeyManager.displayString(for: slot)
             self.stopShortcutRecording()
+            self.rebuildMenuShortcutRows()
             self.onHotkeyChanged?()
             return nil
         }
@@ -1429,6 +1570,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stopShortcutRecording()
         HotkeyManager.disableHotkey(for: slot)
         hotkeyFields[slot]?.stringValue = L("None")
+        rebuildMenuShortcutRows()
         onHotkeyChanged?()
     }
 
@@ -1440,6 +1582,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             hotkeyFields[other]?.stringValue = HotkeyManager.displayString(for: other)
         }
         hotkeyFields[slot]?.stringValue = HotkeyManager.displayString(for: slot)
+        rebuildMenuShortcutRows()
         onHotkeyChanged?()
     }
 
@@ -2673,6 +2816,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         ocrActionPopup.selectItem(at: UserDefaults.standard.integer(forKey: "ocrAction"))
         captureMenuOrder = CaptureMenuItemID.orderedItems()
         rebuildCaptureMenuOrderRows()
+        rebuildMenuShortcutRows()
 
         let copySound = UserDefaults.standard.object(forKey: "playCopySound") as? Bool ?? true
         copySoundCheckbox.state = copySound ? .on : .off
