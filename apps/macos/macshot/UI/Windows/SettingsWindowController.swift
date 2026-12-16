@@ -1236,21 +1236,31 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         func add(_ tool: PressShotMenuTool, index: Int?) {
             let tag = PressShotMenuTool.allCases.firstIndex(of: tool)!
-            let box = NSButton(checkboxWithTitle: tool.title, target: self, action: #selector(toggleMenuShortcut(_:)))
+            // The icon sits beside the checkbox: an image on the checkbox itself replaces its tick box.
+            let box = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleMenuShortcut(_:)))
             box.tag = tag
             box.state = index == nil ? .off : .on
-            box.image = NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: nil)
+            box.setAccessibilityLabel(tool.title)
+            let icon = NSImageView(image: NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: nil) ?? NSImage())
+            icon.contentTintColor = .secondaryLabelColor
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
+            let name = NSTextField(labelWithString: tool.title)
+            name.font = NSFont.systemFont(ofSize: 13)
+            name.lineBreakMode = .byTruncatingTail
+            name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             box.isEnabled = index == nil ? PressShotMenuShortcuts.canShow(tool) : PressShotMenuShortcuts.canHide(tool)
             if !box.isEnabled {
                 box.toolTip = index == nil ? "Untick a tool to add this one." : "The menu keeps at least one tool."
             }
-            box.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            name.textColor = box.isEnabled ? .labelColor : .disabledControlTextColor
+            name.toolTip = box.toolTip
 
             let shortcut = NSTextField(labelWithString: tool.hotkeySlot.map(HotkeyManager.displayString(for:)) ?? "")
             shortcut.font = NSFont.systemFont(ofSize: 12)
             shortcut.textColor = .secondaryLabelColor
 
-            var views: [NSView] = [box, NSView(), shortcut]
+            var views: [NSView] = [box, icon, name, NSView(), shortcut]
             if let index {
                 let up = captureMenuOrderButton(symbolName: "chevron.up", action: #selector(moveMenuShortcutUp(_:)),
                                                 tag: tag, toolTip: L("Move up"))
