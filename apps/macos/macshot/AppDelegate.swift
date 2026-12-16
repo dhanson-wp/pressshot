@@ -3020,7 +3020,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             if let url = url {
                 let deliverRecording: (URL) -> Void = { [weak self] finalURL in
                     guard let self = self else { return }
-                    let onStop = PressShotRecordingBehavior.effective(onStopOverride ?? PressShotRecordingBehavior.current(), isGIF: output.isGIF)
+                    let onStop = PressShotRecordingBehavior.effective(onStopOverride ?? PressShotRecordingBehavior.current(), isGIF: output.isGIF, primary: Self.recordingPrimaryID)
                     // The editor exports GIFs itself; every other destination
                     // receives the converted GIF.
                     if output.isGIF, onStop != "editor", finalURL.pathExtension.lowercased() != "gif" {
@@ -3138,7 +3138,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         var excludeIDs: [CGWindowID] = []
         if let w = selectionBorderOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
         if let w = recordingHUDPanel { excludeIDs.append(CGWindowID(w.windowNumber)) }
-        let onStop = PressShotRecordingBehavior.effective(onStopOverride ?? PressShotRecordingBehavior.current(), isGIF: output.isGIF)
+        let onStop = PressShotRecordingBehavior.effective(onStopOverride ?? PressShotRecordingBehavior.current(), isGIF: output.isGIF, primary: Self.recordingPrimaryID)
         let editable = onStop == "editor" && Self.recordsEditablePointer
         if editable {
             if let w = mouseHighlightOverlay { excludeIDs.append(CGWindowID(w.windowNumber)) }
@@ -3277,6 +3277,15 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
+    /// The destination a finished recording uploads to, for the after-Stop policy.
+    private static var recordingPrimaryID: String? {
+        #if !OFFLINE
+        return PressShotDestinations.primary?.id
+        #else
+        return nil
+        #endif
+    }
+
     private func deliverFinishedRecording(_ finalURL: URL, onStop: String, output: RecordingOutput) {
         switch onStop {
         case "upload":
@@ -3285,7 +3294,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             if let id = PressShotDeliveryCenter.shared.submitRecording(file: finalURL, selection: selection) {
                 showRecordingUploadToast(id)
             } else {
-                showFailureToast("Recording kept. Automatic upload currently requires a finished MP4 or MOV.")
+                showFailureToast("Recording kept. Automatic upload needs a finished MP4, MOV, or GIF.")
                 VideoEditorWindowController.open(url: finalURL, exportFormat: output.isGIF ? .gif : nil)
             }
             #else

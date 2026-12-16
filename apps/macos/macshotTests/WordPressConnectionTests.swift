@@ -278,6 +278,28 @@ final class WordPressConnectionTests: XCTestCase {
         XCTAssertEqual(requests, BuildVariant.isOffline ? 2 : 3)
     }
 
+    func testGIFRecordingUploadsAsAnImageAndJoinsTheLibrary() async throws {
+        let suite = TestDefaultsSuite.uniqueName("wordpress-gif")
+        let defaults = UserDefaults(suiteName: suite)!; defer { TestDefaultsSuite.remove(defaults, named: suite) }
+        let response = try json(["id": 24, "source_url": "https://wordpress.example/subsite/synthetic.gif"])
+        var paths: [String] = []
+        let api = client { request in
+            paths.append(request.url?.path ?? "")
+            if request.url?.path == "/subsite/wp-json/pressshot/v1/captures/24/register" { return (200, Data(#"{"id":24,"shareUrl":"https://wordpress.example/s/Gif1"}"#.utf8)) }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "image/gif")
+            XCTAssertTrue(request.value(forHTTPHeaderField: "Content-Disposition")?.hasSuffix(".gif\"") == true)
+            return (201, response)
+        }
+        let store = WordPressDestinationsStore(defaults: defaults, credentials: MemoryCredentials(), client: api)
+        let destination = try store.save(discovery: discovery, credential: credential, userID: 3)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+        try Data("GIF89a synthetic".utf8).write(to: file); defer { try? FileManager.default.removeItem(at: file) }
+        let delivered = try await store.uploadRecording(provider: destination.providerID, file: file)
+        XCTAssertEqual(delivered, PressShotDeliveryCenter.Delivered(link: "https://wordpress.example/s/Gif1"))
+        // A GIF is an image: it goes straight to Media and never asks for a VideoPress upload pass.
+        XCTAssertEqual(paths, ["/subsite/wp-json/wp/v2/media", "/subsite/wp-json/pressshot/v1/captures/24/register"])
+    }
+
     private func uploadImage(registerStatus: Int, registerBody: String) async throws -> PressShotDeliveryCenter.Delivered {
         let suite = TestDefaultsSuite.uniqueName("wordpress-image")
         let defaults = UserDefaults(suiteName: suite)!; defer { TestDefaultsSuite.remove(defaults, named: suite) }

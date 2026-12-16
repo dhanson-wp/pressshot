@@ -18,7 +18,8 @@ final class PressShotDeliveryCenter {
         var message: String
         var historyEntryID: String?
         let fileExtension: String
-        var isRecording: Bool { fileExtension == "mp4" || fileExtension == "mov" }
+        /// A GIF comes from a recording and uploads as a finished file, like MP4 and MOV.
+        var isRecording: Bool { ["mp4", "mov", "gif"].contains(fileExtension) }
         init(id: String, selection: PressShotDestinationSelection, fileExtension: String = "png") {
             self.id = id; createdAt = Date(); primaryID = selection.linkID
             self.fileExtension = fileExtension
@@ -32,7 +33,7 @@ final class PressShotDeliveryCenter {
             id = try c.decode(String.self, forKey: .id)
             guard UUID(uuidString: id) != nil else { throw CocoaError(.fileReadCorruptFile) }
             fileExtension = try c.decodeIfPresent(String.self, forKey: .fileExtension) ?? "png"
-            guard ["png", "jpg", "webp", "mp4", "mov"].contains(fileExtension) else { throw CocoaError(.fileReadCorruptFile) }
+            guard ["png", "jpg", "webp", "mp4", "mov", "gif"].contains(fileExtension) else { throw CocoaError(.fileReadCorruptFile) }
             createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? .distantPast
             primaryID = try? c.decode(String.self, forKey: .primaryID)
             destinationIDs = (try? c.decode([String].self, forKey: .destinationIDs)) ?? []
@@ -99,11 +100,11 @@ final class PressShotDeliveryCenter {
     }
     func record(_ id: String) -> Record? { records.first { $0.id == id } }
 
-    /// Own a finished video before uploading. The original take stays untouched.
+    /// Own a finished video or GIF before uploading. The original take stays untouched.
     @discardableResult
     func submitRecording(file: URL, selection: PressShotDestinationSelection) -> String? {
         let ext = file.pathExtension.lowercased()
-        guard saving < 3, file.isFileURL, ["mp4", "mov"].contains(ext),
+        guard saving < 3, file.isFileURL, ["mp4", "mov", "gif"].contains(ext),
               (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ $0 > 0 }) == true else { return nil }
         let record = Record(id: UUID().uuidString, selection: selection, fileExtension: ext)
         records.insert(record, at: 0); saving += 1

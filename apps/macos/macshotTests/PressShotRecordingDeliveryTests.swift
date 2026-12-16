@@ -52,9 +52,46 @@ final class PressShotRecordingDeliveryTests: XCTestCase {
     func testUnsupportedOrMissingRecordingNeverUploads() throws {
         let center = PressShotDeliveryCenter(directory: queue, recordingTransport: { _, _, _ in XCTFail("Unexpected upload") })
         XCTAssertNil(center.submitRecording(file: root.appendingPathComponent("missing.mp4"), selection: .init(primaryID: "primary")))
-        let unsupported = root.appendingPathComponent("synthetic.gif")
+        let unsupported = root.appendingPathComponent("synthetic.avi")
         try Data([1]).write(to: unsupported)
         XCTAssertNil(center.submitRecording(file: unsupported, selection: .init(primaryID: "primary")))
+    }
+    private func gif() throws -> URL {
+        let file = root.appendingPathComponent("synthetic.gif")
+        try Data("GIF89a synthetic payload".utf8).write(to: file)
+        return file
+    }
+    func testGIFRecordingUploadsThroughTheRecordingTransport() async throws {
+        let source = try gif(), expected = try Data(contentsOf: source)
+        var extensions: [String] = [], copied: [String] = []
+        let center = PressShotDeliveryCenter(directory: queue, recordingTransport: { provider, file, done in
+            XCTAssertEqual(provider, "wordpress:synthetic"); XCTAssertEqual(try? Data(contentsOf: file), expected)
+            extensions.append(file.pathExtension); done(.success("https://wordpress.example/s/Gif1"))
+        }, copyLink: { copied.append($0) })
+        let id = try XCTUnwrap(center.submitRecording(file: source, selection: .init(primaryID: "wordpress:synthetic")))
+        await MediaExportCoordinator.shared.waitUntilIdle()
+        XCTAssertEqual(extensions, ["gif"])
+        XCTAssertEqual(center.record(id)?.isRecording, true)
+        XCTAssertEqual(copied, ["https://wordpress.example/s/Gif1"])
+    }
+    func testFailedGIFUploadIsStillQueuedAfterRelaunch() async throws {
+        let first = PressShotDeliveryCenter(directory: queue, recordingTransport: { _, _, done in done(.failure(URLError(.notConnectedToInternet))) })
+        let id = try XCTUnwrap(first.submitRecording(file: gif(), selection: .init(primaryID: "wordpress:synthetic")))
+        await MediaExportCoordinator.shared.waitUntilIdle()
+        var extensions: [String] = []
+        let restored = PressShotDeliveryCenter(directory: queue, recordingTransport: { _, file, _ in extensions.append(file.pathExtension) })
+        XCTAssertEqual(restored.record(id)?.fileExtension, "gif")
+        restored.retry(id)
+        XCTAssertEqual(extensions, ["gif"])
+    }
+    func testGIFUploadsToEveryRecordingDestinationExceptWordPressCom() {
+        XCTAssertTrue(PressShotRecordingBehavior.uploadsGIF(to: "wordpress:synthetic"))
+        XCTAssertTrue(PressShotRecordingBehavior.uploadsGIF(to: "s3"))
+        XCTAssertFalse(PressShotRecordingBehavior.uploadsGIF(to: "wpcom:synthetic"))
+        // A GIF with nowhere to upload opens in the editor instead of failing after Stop.
+        XCTAssertEqual(PressShotRecordingBehavior.effective("upload", isGIF: true, primary: "wpcom:synthetic"), "editor")
+        XCTAssertEqual(PressShotRecordingBehavior.effective("upload", isGIF: true, primary: "wordpress:synthetic"), "upload")
+        XCTAssertEqual(PressShotRecordingBehavior.effective("upload", isGIF: false, primary: "wpcom:synthetic"), "upload")
     }
     func testNoPrimaryKeepsRecordingWithoutPublishingToAnotherProvider() async throws {
         let center = PressShotDeliveryCenter(directory: queue, recordingTransport: { _, _, _ in XCTFail("Unexpected upload") }, copyLink: { _ in XCTFail("Unexpected clipboard write") })
@@ -65,7 +102,8 @@ final class PressShotRecordingDeliveryTests: XCTestCase {
     }
     func testCompletionDefaultAndExplicitEditorChoiceUseOnePolicy() {
         XCTAssertEqual(PressShotRecordingBehavior.effective("upload", isGIF: false), "upload")
-        XCTAssertEqual(PressShotRecordingBehavior.effective("upload", isGIF: true), "editor")
+        XCTAssertEqual(PressShotRecordingBehavior.effective("upload", isGIF: true), "upload")
+        XCTAssertEqual(PressShotRecordingBehavior.effective("editor", isGIF: true), "editor")
         XCTAssertEqual(PressShotRecordingBehavior.effective("save", isGIF: true), "save")
         XCTAssertEqual(PressShotRecordingBehavior.value("editor"), "editor")
         for (index, value) in PressShotRecordingBehavior.values.enumerated() {

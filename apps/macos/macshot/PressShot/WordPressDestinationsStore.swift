@@ -132,6 +132,7 @@ final class WordPressDestinationsStore {
         switch file.pathExtension.lowercased() {
         case "mp4": mime = "video/mp4"
         case "mov": mime = "video/quicktime"
+        case "gif": mime = "image/gif"
         default: throw WordPressConnectionError.response
         }
         guard let destination = destination(provider: provider) else { throw WordPressConnectionError.response }
