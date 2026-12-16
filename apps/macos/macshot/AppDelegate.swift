@@ -58,6 +58,18 @@ enum CaptureMenuItemID: String, CaseIterable {
         }
     }
 
+    /// The same action as a tool that can sit at the top of the menu, if there is one.
+    var menuTool: PressShotMenuTool? {
+        switch self {
+        case .captureArea: return .markup
+        case .captureScreen: return .fullScreen
+        case .captureOCR: return .text
+        case .quickCapture: return .screenshot
+        case .captureLastArea: return nil
+        case .scrollCapture: return .scroll
+        }
+    }
+
     static func orderedItems(defaults: UserDefaults = .standard) -> [CaptureMenuItemID] {
         let saved = defaults.stringArray(forKey: userDefaultsKey) ?? []
         var result: [CaptureMenuItemID] = []
@@ -829,7 +841,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        for itemID in CaptureMenuItemID.orderedItems() {
+        // More capture tools holds what isn't already at the top of the menu.
+        let topTools = PressShotMenuShortcuts.shown()
+        for itemID in CaptureMenuItemID.orderedItems() where !(itemID.menuTool.map(topTools.contains) ?? false) {
             menu.addItem(makeCaptureMenuItem(itemID))
         }
 
@@ -858,21 +872,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         recordAreaItem.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: nil)
         recordAreaItem.keepImageVisible()
         HotkeyManager.applyMenuShortcut(for: .recordArea, to: recordAreaItem)
-        menu.addItem(recordAreaItem)
+        if !topTools.contains(.record) { menu.addItem(recordAreaItem) }
 
         let recordGIFItem = NSMenuItem(title: "\(L("Record")) \(L("GIF"))", action: #selector(recordGIF), keyEquivalent: "")
         recordGIFItem.target = self
         recordGIFItem.image = NSImage(systemSymbolName: "photo.stack", accessibilityDescription: nil)
         recordGIFItem.keepImageVisible()
         HotkeyManager.applyMenuShortcut(for: .recordGIF, to: recordGIFItem)
-        menu.addItem(recordGIFItem)
+        if !topTools.contains(.gif) { menu.addItem(recordGIFItem) }
 
         let recordScreenItem = NSMenuItem(title: L("Record Screen"), action: #selector(recordFullScreen), keyEquivalent: "")
         recordScreenItem.target = self
         recordScreenItem.image = NSImage(systemSymbolName: "menubar.dock.rectangle", accessibilityDescription: nil)
         recordScreenItem.keepImageVisible()
         HotkeyManager.applyMenuShortcut(for: .recordScreen, to: recordScreenItem)
-        menu.addItem(recordScreenItem)
+        if !topTools.contains(.recordFullScreen) { menu.addItem(recordScreenItem) }
 
         menu.addItem(NSMenuItem.separator())
 
@@ -896,7 +910,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         let openImageItem = NSMenuItem(title: L("Open Image..."), action: #selector(openImageFromMenu), keyEquivalent: "")
         openImageItem.target = self
         openImageItem.image = NSImage(systemSymbolName: "photo.on.rectangle.angled", accessibilityDescription: nil)
-        menu.addItem(openImageItem)
+        if !topTools.contains(.openImage) { menu.addItem(openImageItem) }
 
         let openVideoItem = NSMenuItem(title: L("Open Video..."), action: #selector(openVideoFromMenu), keyEquivalent: "")
         openVideoItem.target = self
@@ -951,8 +965,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
+        // Tools moved to the top can leave a group empty; don't show two dividers in a row.
+        for index in menu.items.indices.reversed() where menu.items[index].isSeparatorItem {
+            if index == 0 || menu.items[index - 1].isSeparatorItem { menu.removeItem(at: index) }
+        }
+
         let compact = PressShotMenu.build(target: self,
-            screenshot: #selector(quickCapture), markup: #selector(captureScreen), record: #selector(recordArea),
+            tools: PressShotMenuShortcuts.shown().map { ($0, pressShotMenuAction(for: $0)) },
             recent: #selector(pressShotOpenRecent(_:)), library: #selector(pressShotOpenLibrary),
             destinations: #selector(pressShotOpenDestinations), settings: #selector(openSettings), quit: #selector(quitApp),
             recentItems: pressShotRecentItems(), primaryTitle: PressShotDestinations.primary?.title,
@@ -984,6 +1003,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // the icon and uses a custom stop action with no menu).
         if recordingEngine == nil {
             statusItem?.menu = compact
+        }
+    }
+
+    private func pressShotMenuAction(for tool: PressShotMenuTool) -> Selector {
+        switch tool {
+        case .screenshot: return #selector(quickCapture)
+        case .markup: return #selector(captureScreen)
+        case .record: return #selector(recordArea)
+        case .gif: return #selector(recordGIF)
+        case .fullScreen: return #selector(captureFullScreen)
+        case .recordFullScreen: return #selector(recordFullScreen)
+        case .scroll: return #selector(scrollCapture)
+        case .text: return #selector(captureOCR)
+        case .openImage: return #selector(openImageFromMenu)
         }
     }
 

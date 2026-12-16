@@ -9,8 +9,9 @@ enum PressShotMenu {
         let thumbnail: NSImage?
     }
 
-    static func build(target: AnyObject, screenshot: Selector, markup: Selector,
-                      record: Selector, recent: Selector, library: Selector,
+    /// `tools` are the rows at the top of the menu, in order.
+    static func build(target: AnyObject, tools: [(tool: PressShotMenuTool, action: Selector)],
+                      recent: Selector, library: Selector,
                       destinations: Selector, settings: Selector, quit: Selector,
                       recentItems: [Recent], primaryTitle: String?, libraryConnected: Bool,
                       moreTools: NSMenu? = nil) -> NSMenu {
@@ -36,9 +37,9 @@ enum PressShotMenu {
             menu.addItem(item)
             return item
         }
-        _ = item("Screenshot", screenshot, "camera", slot: .quickCapture)
-        _ = item("Screenshot with markup", markup, "pencil.tip.crop.circle", slot: .captureArea)
-        _ = item("Record screen…", record, "video", slot: .recordArea)
+        for entry in tools {
+            _ = item(entry.tool.title, entry.action, entry.tool.symbolName, slot: entry.tool.hotkeySlot)
+        }
         menu.addItem(.separator())
         let heading = NSMenuItem(title: "Recent captures", action: nil, keyEquivalent: "")
         heading.isEnabled = false
